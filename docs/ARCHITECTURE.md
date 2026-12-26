@@ -1,0 +1,92 @@
+# Architecture — SKYFRONT
+
+*Single primary engine: Three.js (client) + Node.js (authoritative server). See `ENGINE_SELECTION.md`.*
+
+## 1. Top-level topology
+
+```
+                        ┌─────────────────────────────┐
+   Browser Client  ───► │  Authoritative Game Server  │ ◄─── Browser Client
+   (Three.js render,    │  (Node.js, pure JS sim)     │
+    prediction, input)  │  - fixed 60Hz simulation    │
+        ▲               │  - combat validation        │
+        │               │  - session/reconnect        │
+        └───────────────│  - snapshot broadcast       │
+           (20Hz)       └─────────────────────────────┘
+```
+
+- Clients send **intent only**: pitch, roll, yaw, throttle, afterburner, airbrake, fire, and sequence number.
+- The server simulates every aircraft and is the only source of truth for position, orientation, health, projectiles, damage, score, and match state.
+- The server broadcasts immutable snapshots; clients predict self and interpolate other aircraft.
+
+## 2. Repository / module layout
+
+```
+skyfront/
+  shared/
+    constants.js       # rates, world bounds, aircraft and weapon tunables
+    protocol.js        # wire message names/schema documentation
+    mathx.js           # engine-agnostic vector/quaternion helpers
+    flightmodel.js     # shared deterministic flight integration
+    terrain.js         # deterministic heightfield used by server + client
+  server/
+    index.js           # HTTP static server + WebSocket upgrade, one port
+    simulation.js      # authoritative flight, projectiles, combat, respawn
+    net.js             # sessions, intent routing, snapshot broadcast
+    netsim.js          # latency/jitter/loss link model
+  client/
+    index.html         # menu, HUD, import map
+    style.css          # aviation interface
+    src/
+      main.js          # game orchestration, prediction, interpolation, input
+      net/NetChannel.js# WebSocket transport, reconnect, ping, input sender
+      render/Renderer.js# scene, cameras, aircraft/projectile synchronization
+      render/Environment.js# chunked terrain, water, sky, clouds, airbase
+      render/Effects.js# particles, explosions, hit sparks, vortices
+      aircraft/AircraftModel.js# procedural PBR jet and control surfaces
+      audio/AudioEngine.js# synthesized engine/wind/weapons/explosions
+      ui/HUD.js        # instruments, target, scoreboard, kill feed
+  test/
+    net_test.js        # headless real-client acceptance + measured RTT
+  docs/                # design, asset, test, and performance records
+```
+
+## 3. Shared deterministic core
+
+`shared/flightmodel.js` is imported by both the server and client prediction. Given the same state, input, dt, and aircraft stats, it produces the same next state. It uses plain math and has no Three.js dependency, so the headless server test does not need WebGL.
+
+The model includes quaternion attitude, thrust, drag, lift, gravity, air density, AoA/stall falloff, G-force, control authority, and velocity-alignment grip. `shared/terrain.js` supplies the same heightfield to client rendering and server ground collision.
+
+## 4. Networking model (spec §10)
+
+- **Transport:** `ws` WebSocket in this prototype; `NetChannel` is the browser transport boundary for a future WebRTC DataChannel implementation.
+- **Tick:** simulation 60 Hz fixed; input send 30 Hz; snapshot send 20 Hz.
+- **Prediction:** the client integrates its own aircraft between snapshots.
+- **Reconciliation:** each snapshot restores the server state and replays unacknowledged input intents. Input sequence numbers reject stale/delayed intent; acknowledgement refers to intent used by the server tick.
+- **Remote interpolation:** remote aircraft render from a snapshot buffer delayed by 100 ms.
+- **Interest management:** the small prototype arena sends all connected players. Spatial interest management is deferred to the open-world phase.
+- **Reconnect:** session tokens are kept in `sessionStorage`; the server retains a disconnected pilot for 15 seconds and resumes the same ID. A new transport starts a new input sequence epoch.
+- **Lag compensation:** not implemented in this milestone. Hit tests use current authoritative transforms; a historical-transform system is deferred.
+
+## 5. Combat validation
+
+- Fire intent → server checks cooldown → spawns a server-side projectile with authoritative origin and velocity.
+- Projectiles integrate on the server and collide with terrain or other aircraft using server transforms. The owner is excluded from hits in this prototype.
+- The server applies damage, destruction, explosion/kill events, and score. Clients only render those outcomes.
+- Missiles, lock-on, countermeasures, subsystem damage, assists, and historical lag compensation remain later phases.
+
+## 6. Render / VFX scope
+
+Three.js WebGL renderer with PBR procedural aircraft, articulated control surfaces, custom sky gradient/sun, deterministic chunked terrain, animated water, clouds, airbase lighting, engine flames/shock diamonds, conditional vapor cone, wingtip vapor particles, and explosion/hit particles.
+
+This is a prototype renderer, not a claim of full Rayleigh scattering, physical Gerstner ocean simulation, volumetric clouds, IBL, motion blur, or post-processing. Those techniques remain evaluated/deferred in the world and visual-polish phases.
+
+## 7. Build & run
+
+- One Node process serves `client/` and the WebSocket game server on **one port**, bound to `0.0.0.0:8080`.
+- The browser uses an ES-module import map mapping `three` → `/vendor/three/build/three.module.js`, served from `node_modules`.
+- `npm start` runs the preview server. `npm test` runs the headless acceptance suite.
+
+## 8. System boundaries
+
+Input → `NetChannel` → shared flight model → server simulation → snapshots → client prediction/interpolation → renderer/HUD/audio. Account management, persistent progression, matchmaking, and live match simulation are separate future systems; they are not hidden inside this prototype.
