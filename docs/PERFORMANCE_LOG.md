@@ -9,10 +9,10 @@ Command: `npm test` (`test/net_test.js`). The harness injects **30 ms one-way la
 Last recorded run before the documentation update:
 
 - Successful samples: **12**
-- Attempts (including retries after loss): **15**
-- Average RTT: **66.5 ms**
-- Minimum RTT: **60.5 ms**
-- Maximum RTT: **74.3 ms**
+- Attempts (including retries after loss): **13**
+- Average RTT: **67.3 ms**
+- Minimum RTT: **64.1 ms**
+- Maximum RTT: **73.1 ms**
 
 These numbers describe that run only. They are not a guarantee for other networks or browsers. The test prints fresh measurements on every run; update this record after subsequent runs rather than treating one sample as a benchmark.
 

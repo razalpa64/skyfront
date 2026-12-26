@@ -1,6 +1,7 @@
 // Browser transport. The only gameplay data sent upstream is pilot intent.
 import { MSG } from '../../../shared/protocol.js';
 import { INPUT_HZ } from '../../../shared/constants.js';
+import { SKYFRONT_WS_URL } from '../config.js';
 
 export class NetChannel {
   constructor(opts = {}) {
@@ -12,7 +13,7 @@ export class NetChannel {
     this.onStatus = opts.onStatus || (() => {});
     this.onPong = opts.onPong || (() => {});
     this.onInputSent = opts.onInputSent || (() => {});
-    this.url = opts.url || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
+    this.url = opts.url || SKYFRONT_WS_URL || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
     this.socket = null;
     this.id = null;
     this.lastSnapshotSeq = 0;
