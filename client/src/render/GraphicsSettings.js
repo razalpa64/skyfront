@@ -15,15 +15,15 @@ export const GRAPHICS_PRESETS = {
     fogDensity: 0.00005,
   },
   high: {
-    label: 'HIGH', pixelRatio: 1.25, shadows: true, shadowMapSize: 1024,
-    terrainRadius: 2, terrainSegments: 16, cloudCount: 32, waterSegments: 32,
+    label: 'HIGH', pixelRatio: 1, shadows: true, shadowMapSize: 1024,
+    terrainRadius: 2, terrainSegments: 20, cloudCount: 32, waterSegments: 32,
     particleScale: 1, postProcessing: true, bloom: false, motionBlur: false,
     vegetation: 1, city: true, godRays: true, vortices: true,
     fogDensity: 0.00004,
   },
   ultra: {
-    label: 'ULTRA', pixelRatio: 1.5, shadows: true, shadowMapSize: 2048,
-    terrainRadius: 3, terrainSegments: 20, cloudCount: 52, waterSegments: 48,
+    label: 'ULTRA', pixelRatio: 1.25, shadows: true, shadowMapSize: 2048,
+    terrainRadius: 3, terrainSegments: 24, cloudCount: 52, waterSegments: 48,
     particleScale: 1.35, postProcessing: true, bloom: true, motionBlur: true,
     vegetation: 1.5, city: true, godRays: true, vortices: true,
     fogDensity: 0.000032,
@@ -33,11 +33,11 @@ export const GRAPHICS_PRESETS = {
 export const DEFAULT_CUSTOM = { ...GRAPHICS_PRESETS.high, label: 'CUSTOM', preset: 'custom' };
 
 export const CUSTOM_DEFAULTS = {
-  pixelRatio: 1.25,
+  pixelRatio: 1,
   shadows: true,
   shadowMapSize: 1024,
   terrainRadius: 2,
-  terrainSegments: 16,
+  terrainSegments: 20,
   cloudCount: 32,
   waterSegments: 32,
   particleScale: 1,

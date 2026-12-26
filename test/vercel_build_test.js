@@ -23,8 +23,14 @@ try {
     'vendor/three/build/three.module.js',
     'vendor/three/examples/jsm/postprocessing/EffectComposer.js',
     'vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
+    'client/assets/aircraft/f16.glb',
+    'client/assets/aircraft/f22.glb',
+    'client/assets/aircraft/fa18.glb',
+    'client/assets/aircraft/CREDITS.md',
   ]) assert(existsSync(path.join(output, required)), `missing Vercel output: ${required}`);
-  assert(readFileSync(path.join(output, 'index.html'), 'utf8').includes('/client/src/main.js'));
+  const html = readFileSync(path.join(output, 'index.html'), 'utf8');
+  assert(html.includes('/client/src/main.js'));
+  assert(html.includes('AIRCRAFT CREDITS'), 'menu must expose aircraft attribution');
   assert(readFileSync(path.join(output, 'client/src/config.js'), 'utf8').includes(backend));
   console.log('✓ Vercel static entrypoint, vendor modules, and WebSocket backend configuration');
 } finally {

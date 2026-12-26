@@ -1,18 +1,61 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
 
-// Preetham atmospheric scattering supplies the sky and a small, cached PMREM
-// environment for PBR reflections. The bake is lazy and optional on low tiers.
+// A compact analytic daylight dome keeps the sky readable across direct and
+// post-processed paths. The same dome is baked once into a PMREM environment
+// for PBR aircraft reflections; there is no per-frame environment regeneration.
 export class Atmosphere {
   constructor(scene, renderer, settings) {
     this.scene = scene;
     this.renderer = renderer;
-    // A lower afternoon sun keeps the Rayleigh sky blue instead of clipping
-    // to white, and gives the crepuscular pass a readable solar direction.
-    this.sunDirection = new THREE.Vector3(-0.42, 0.22, -0.66).normalize();
-    this.sky = new Sky();
+    this.sunDirection = new THREE.Vector3(-0.38, 0.42, 0.55).normalize();
+    this.skyMaterial = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      depthTest: false,
+      uniforms: {
+        uSunDirection: { value: this.sunDirection.clone() },
+        uZenith: { value: new THREE.Color(0x326ea6) },
+        uHorizon: { value: new THREE.Color(0xa9c8d8) },
+        uHaze: { value: new THREE.Color(0x7897a3) },
+        uSunColor: { value: new THREE.Color(0xffd6a0) },
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = world.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position.z = gl_Position.w;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uSunDirection;
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uHaze;
+        uniform vec3 uSunColor;
+        varying vec3 vWorldPosition;
+        void main() {
+          vec3 direction = normalize(vWorldPosition - cameraPosition);
+          float height = clamp(direction.y * 1.35, 0.0, 1.0);
+          float horizonMix = pow(1.0 - height, 4.0);
+          vec3 color = mix(uZenith, uHorizon, horizonMix);
+          float below = clamp(-direction.y * 5.0, 0.0, 1.0);
+          color = mix(color, uHaze, below);
+          float sunDot = max(dot(direction, normalize(uSunDirection)), 0.0);
+          float disk = smoothstep(0.9995, 0.9999, sunDot);
+          float glow = pow(sunDot, 18.0);
+          color += uSunColor * (disk * 3.0 + glow * 0.22);
+          gl_FragColor = vec4(color, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), this.skyMaterial);
     this.sky.scale.setScalar(45000);
     this.sky.frustumCulled = false;
+    this.sky.renderOrder = -1000;
     scene.add(this.sky);
     this.pmrem = null;
     this.environmentTarget = null;
@@ -20,22 +63,18 @@ export class Atmosphere {
     this.setQuality(settings);
   }
 
-  _uniforms() {
-    return this.sky.material.uniforms;
-  }
-
   _ensureEnvironment() {
     if (this.environmentTarget || !this.renderer) return;
     try {
       this.pmrem = new THREE.PMREMGenerator(this.renderer);
       const skyScene = new THREE.Scene();
-      const environmentSky = new Sky();
+      // Share the dome material and geometry with the visible sky. Do not
+      // dispose either while the environment bake is using them.
+      const environmentSky = new THREE.Mesh(this.sky.geometry, this.skyMaterial);
       environmentSky.scale.setScalar(100);
-      environmentSky.material = this.sky.material;
       skyScene.add(environmentSky);
       this.environmentTarget = this.pmrem.fromScene(skyScene, 0.04, 0.1, 1000);
-      environmentSky.geometry.dispose();
-      // The material is shared with the visible sky and must stay alive.
+      skyScene.remove(environmentSky);
     } catch (error) {
       console.warn('Sky environment bake unavailable; using analytic lights.', error);
       this.environmentTarget = null;
@@ -46,15 +85,13 @@ export class Atmosphere {
 
   setQuality(settings) {
     this.settings = settings;
-    const uniforms = this._uniforms();
     const tier = settings.preset;
-    uniforms.turbidity.value = tier === 'low' ? 8 : tier === 'medium' ? 3.2 : tier === 'ultra' ? 2.4 : 2.8;
-    uniforms.rayleigh.value = tier === 'low' ? 0.7 : tier === 'medium' ? 1.25 : tier === 'ultra' ? 2.1 : 1.5;
-    uniforms.mieCoefficient.value = tier === 'low' ? 0.008 : 0.005;
-    uniforms.mieDirectionalG.value = 0.82;
-    uniforms.sunPosition.value.copy(this.sunDirection);
-    // Metallic aircraft need image-based lighting even on Medium. Low keeps
-    // the cheaper analytic-light path for constrained devices.
+    const uniforms = this.skyMaterial.uniforms;
+    uniforms.uSunDirection.value.copy(this.sunDirection);
+    // Slightly clearer high tiers; low keeps the same readable palette with a
+    // cheaper lighting path rather than a different, blown-out sky.
+    uniforms.uZenith.value.set(tier === 'low' ? 0x4b82ae : tier === 'medium' ? 0x3979b0 : 0x326ea6);
+    uniforms.uHorizon.value.set(tier === 'low' ? 0xb4cbd3 : 0xa9c8d8);
     const useIBL = tier !== 'low';
     const environmentKey = `${tier}:${useIBL}`;
     if (environmentKey !== this.environmentKey) {
@@ -73,7 +110,7 @@ export class Atmosphere {
   dispose() {
     this.scene.remove(this.sky);
     this.sky.geometry.dispose();
-    this.sky.material.dispose();
+    this.skyMaterial.dispose();
     if (this.scene.environment === this.environmentTarget?.texture) this.scene.environment = null;
     this.environmentTarget?.dispose();
     this.pmrem?.dispose();
