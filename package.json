@@ -1,0 +1,17 @@
+{
+  "name": "skyfront",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SKYFRONT - open-world multiplayer fighter jet combat (Phase 1-4 prototype: flight + authoritative dogfight).",
+  "scripts": {
+    "start": "node server/index.js",
+    "server": "node server/index.js",
+    "test": "node test/net_test.js",
+    "nettest": "node test/net_test.js"
+  },
+  "dependencies": {
+    "three": "^0.161.0",
+    "ws": "^8.17.0"
+  }
+}

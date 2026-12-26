@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SKYFRONT · Authoritative Dogfight Prototype</title>
+  <link rel="stylesheet" href="/client/style.css" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="viewport" aria-label="SKYFRONT 3D view"></div>
+
+  <section id="menu" class="menu overlay">
+    <div class="menu-topline"><span class="brand-mark">SF</span><span>SKYFRONT / FLIGHT PROTOTYPE</span><span class="build-tag">BUILD 0.1 · PHASE 3/4</span></div>
+    <div class="menu-content">
+      <div class="menu-primary">
+        <p class="eyebrow">AUTHORITATIVE AERIAL COMBAT</p>
+        <h1>THE SKY IS<br><span>THE BATTLEFIELD.</span></h1>
+        <p class="lede">A cohesive flight and dogfight slice. Real pilots, real server simulation, no simulated multiplayer.</p>
+        <div class="menu-form">
+          <label for="pilot-name">PILOT CALLSIGN</label>
+          <input id="pilot-name" maxlength="16" value="Viper" autocomplete="off" />
+          <label>AIRCRAFT</label>
+          <div class="aircraft-grid" role="group" aria-label="Aircraft selection">
+            <button class="aircraft-card selected" data-class="FALCON"><strong>SF-16 FALCON</strong><small>Multirole · balanced</small><span>100 HP · 620 m/s cap</span></button>
+            <button class="aircraft-card" data-class="PHANTOM"><strong>SF-15 PHANTOM</strong><small>Heavy air superiority</small><span>140 HP · 680 m/s cap</span></button>
+            <button class="aircraft-card" data-class="WRAITH"><strong>SF-X WRAITH</strong><small>Stealth experimental</small><span>120 HP · 720 m/s cap</span></button>
+          </div>
+          <button id="launch-button" class="primary-button">ENTER DOGFIGHT <span>→</span></button>
+          <p id="menu-message" class="menu-message">Two or more browser windows can join the same arena.</p>
+        </div>
+      </div>
+      <aside class="menu-aside">
+        <div class="aside-block"><span class="aside-label">FLIGHT CONTROLS</span>
+          <dl class="controls-list">
+            <div><dt>W / S</dt><dd>Pitch up / down</dd></div>
+            <div><dt>A / D</dt><dd>Roll left / right</dd></div>
+            <div><dt>Q / E</dt><dd>Yaw left / right</dd></div>
+            <div><dt>SHIFT / CTRL</dt><dd>Throttle up / down</dd></div>
+            <div><dt>F</dt><dd>Afterburner (hold)</dd></div>
+            <div><dt>SPACE</dt><dd>Fire cannon</dd></div>
+            <div><dt>B</dt><dd>Airbrake</dd></div>
+            <div><dt>C</dt><dd>Chase / cockpit camera</dd></div>
+            <div><dt>R</dt><dd>Request respawn when down</dd></div>
+          </dl>
+        </div>
+        <div class="aside-block prototype-note"><span class="aside-label">PROTOTYPE SCOPE</span><p>Procedural aircraft and terrain are a playable foundation, not final production assets. Flight, combat, damage and scores are decided by the Node server.</p></div>
+      </aside>
+    </div>
+    <footer class="menu-footer"><span>SERVER-AUTHORITATIVE · WEBSOCKET TRANSPORT</span><span>THREE.JS CLIENT / NODE SIMULATION</span></footer>
+  </section>
+
+  <section id="game-hud" class="game-hud hidden" aria-label="Flight instruments">
+    <header class="hud-topbar">
+      <div class="hud-brand"><span class="brand-mark small">SF</span><strong>SKYFRONT</strong><span class="mode-label">DOGFIGHT ARENA</span></div>
+      <div class="hud-top-status"><span id="connection-status" data-state="connected">CONNECTED</span><span id="ping-value">0 ms</span><span><b id="pilot-count">1</b> PILOTS</span></div>
+    </header>
+
+    <div class="reticle" aria-hidden="true"><i></i><i></i><span></span></div>
+    <div id="target-box" class="target-box hidden" aria-hidden="true"><span></span></div>
+    <div id="target-info" class="target-info hidden"><span class="aside-label">TARGET</span><strong id="target-name">—</strong><span id="target-distance">—</span><span id="target-health">—</span></div>
+
+    <div class="instrument-panel left-instruments">
+      <div class="instrument"><span>SPEED · KTS</span><strong id="speed-value">0</strong></div>
+      <div class="instrument"><span>ALTITUDE · M</span><strong id="alt-value">0</strong></div>
+      <div class="instrument compact"><span>HEADING</span><strong id="heading-value">000</strong></div>
+      <div class="instrument compact"><span>MACH</span><strong id="mach-value">0.00</strong></div>
+    </div>
+
+    <div class="instrument-panel right-instruments">
+      <div class="instrument"><span>AIRFRAME</span><strong id="health-value">100</strong><div class="meter"><i id="health-bar"></i></div></div>
+      <div class="instrument compact"><span>LOAD</span><strong id="g-value">1.0 G</strong></div>
+      <div class="instrument compact"><span>AoA</span><strong id="aoa-value">0.0°</strong></div>
+      <div class="instrument"><span>THROTTLE</span><strong id="throttle-value">70%</strong><div class="meter throttle"><i id="throttle-bar"></i></div></div>
+      <div class="status-chips"><span id="afterburner-indicator">AFTERBURNER</span><span id="airbrake-indicator">AIRBRAKE</span></div>
+    </div>
+
+    <aside class="scoreboard"><div class="scoreboard-title"><span>ARENA SCORE</span><span>K / D · HP</span></div><div id="scoreboard-rows"></div></aside>
+    <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
+    <div class="hud-bottom-bar">
+      <div class="camera-readout">CAMERA <strong id="camera-value">CHASE</strong></div>
+      <div class="hud-actions"><button id="camera-button" class="hud-button">C · CAMERA</button><button id="audio-button" class="hud-button">AUDIO ON</button><select id="quality-select" class="hud-select" aria-label="Render quality"><option value="high">HIGH</option><option value="low">PERFORMANCE</option></select><button id="respawn-button" class="hud-button">R · RESPAWN</button></div>
+      <div class="hud-hint">WASD FLY · Q/E YAW · SPACE FIRE</div>
+    </div>
+    <div id="damage-flash"></div>
+  </section>
+
+  <div id="dead-overlay" class="center-overlay hidden"><div class="center-card"><p class="eyebrow">AIRFRAME LOST</p><h2>REDEPLOYING</h2><p id="respawn-countdown">Respawn in 3.0 s · press R</p><button id="dead-respawn-button" class="primary-button">REQUEST RESPAWN</button></div></div>
+  <div id="disconnect-overlay" class="center-overlay hidden"><div class="center-card"><p class="eyebrow">NETWORK</p><h2>CONNECTION INTERRUPTED</h2><p id="disconnect-text">Connection lost. Reconnecting…</p><button id="reconnect-button" class="primary-button">RECONNECT NOW</button></div></div>
+
+  <script type="module" src="/client/src/main.js"></script>
+</body>
+</html>
