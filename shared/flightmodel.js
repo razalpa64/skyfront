@@ -6,6 +6,7 @@
 // the nose up; positive roll input rolls left; positive yaw input yaws right.
 
 import { PHYS } from './constants.js';
+import { heightAt } from './terrain.js';
 import {
   vsub, vscale, vdot, vlen, basisFromQuat,
   qMul, qFromAxisAngle, qNorm, clamp,
@@ -71,11 +72,16 @@ export function step(s, input, dt, stats) {
 
   const speedBefore = vlen(s.v);
   const rhoBefore = PHYS.rho0 * Math.exp(-Math.max(0, s.p.y) / PHYS.altitudeScale);
+  const localSoundBefore = clamp(PHYS.speedOfSound - Math.max(0, s.p.y) * 0.002, 295, PHYS.speedOfSound);
+  const machBefore = speedBefore / localSoundBefore;
+  const groundClearance = Math.max(0, s.p.y - heightAt(s.p.x, s.p.z));
+  const groundEffect = clamp(1 - groundClearance / 120, 0, 1) * clamp(speedBefore / 80, 0, 1);
   const dynamicRatio = clamp((rhoBefore * speedBefore * speedBefore) / (PHYS.rho0 * stats.refSpeed * stats.refSpeed), 0, 1.5);
   const stallBefore = clamp(s.stall || 0, 0, 1);
   const assistAuthority = assist === 'arcade' ? 1.12 : assist === 'advanced' ? 0.9 : 1;
+  const highSpeedAuthority = clamp(1.15 - Math.max(0, machBefore - 0.8) * 0.35, 0.65, 1.15);
   const authority = clamp(0.1 + dynamicRatio * 0.95, 0.1, 1.15)
-    * (1 - stallBefore * (assist === 'arcade' ? 0.35 : 0.65)) * assistAuthority;
+    * (1 - stallBefore * (assist === 'arcade' ? 0.35 : 0.65)) * assistAuthority * highSpeedAuthority;
   s.controlAuthority = authority;
 
   // Body-rate targets. Pitch is inverted around +X so positive input pulls up.
@@ -86,6 +92,9 @@ export function step(s, input, dt, stats) {
   };
   const angularResponse = 1 - Math.exp(-dt * (assist === 'advanced' ? 5.5 : 7.5));
   for (const axis of ['x', 'y', 'z']) {
+    if (Math.abs(s.control[axis]) < 0.025) {
+      s.angularVelocity[axis] *= Math.exp(-dt * (assist === 'advanced' ? 0.7 : 1.4));
+    }
     s.angularVelocity[axis] += (targetRates[axis] - s.angularVelocity[axis]) * angularResponse;
   }
 
@@ -112,7 +121,7 @@ export function step(s, input, dt, stats) {
   const beta = speed > 1 ? Math.atan2(vbody.x, Math.max(1, Math.abs(vbody.z))) : 0;
   const stallThreshold = stats.alphaStall;
   const stallTarget = clamp((Math.abs(alpha) - stallThreshold) / Math.max(0.05, stallThreshold * 1.4), 0, 1);
-  s.stall += (stallTarget - s.stall) * (1 - Math.exp(-dt * 5));
+  s.stall += (stallTarget - s.stall) * (1 - Math.exp(-dt * 6));
 
   // Lift rises with AoA, then loses authority past the stall angle.
   let Cl = (stats.ClTrim || 0) + stats.ClAlpha * alpha;
@@ -122,14 +131,21 @@ export function step(s, input, dt, stats) {
     Cl = Math.sign(alpha || 1) * ClMax * Math.max(0.35, 1 - over * 1.8);
   }
   const airbrake = !!input.airbrake;
-  const Cd = stats.Cd0 + stats.inducedK * Cl * Cl + s.stall * 0.075 + (airbrake ? 0.55 : 0);
+  const localSound = clamp(PHYS.speedOfSound - Math.max(0, s.p.y) * 0.002, 295, PHYS.speedOfSound);
+  const machForDrag = speed / localSound;
+  const transonic = Math.exp(-Math.pow((machForDrag - 1.04) / 0.17, 2));
+  const waveDrag = (stats.waveDrag ?? 0.16) * transonic;
+  const inducedDragScale = 1 - groundEffect * 0.22;
+  const Cd = stats.Cd0 + stats.inducedK * Cl * Cl * inducedDragScale
+    + waveDrag + Math.abs(beta) * 0.06 + s.stall * 0.075 + (airbrake ? 0.55 : 0);
   const qdyn = 0.5 * rho * speed * speed;
   const area = stats.wingArea;
 
-  // Thrust loses a little effectiveness with altitude; afterburner remains a
+  // Thrust loses effectiveness with altitude and Mach; afterburner remains a
   // meaningful energy choice rather than a permanent speed boost.
   const densityLapse = clamp(rho / PHYS.rho0, 0.55, 1);
-  const thrustMag = s.throttle * (ab ? stats.abThrust : stats.milThrust) * (0.78 + 0.22 * densityLapse);
+  const thrustMach = clamp(1.08 - Math.max(0, machBefore - 0.72) * 0.16, 0.72, 1.08);
+  const thrustMag = s.throttle * (ab ? stats.abThrust : stats.milThrust) * (0.78 + 0.22 * densityLapse) * thrustMach;
   let fx = f.x * thrustMag, fy = f.y * thrustMag, fz = f.z * thrustMag;
 
   const dragMag = qdyn * Cd * area;
@@ -139,7 +155,9 @@ export function step(s, input, dt, stats) {
   let liftUp = vsub(u, vscale(vhat, vdot(u, vhat)));
   const liftLength = vlen(liftUp);
   liftUp = liftLength > 1e-5 ? vscale(liftUp, 1 / liftLength) : u;
-  const liftMag = qdyn * Cl * area;
+  const rawLift = qdyn * Cl * area * (1 + groundEffect * 0.16);
+  const maxLift = stats.mass * PHYS.g * (stats.maxG || 9);
+  const liftMag = rawLift >= 0 ? Math.min(rawLift, maxLift) : Math.max(rawLift, -maxLift);
   fx += liftUp.x * liftMag; fy += liftUp.y * liftMag; fz += liftUp.z * liftMag;
   fy -= PHYS.g * stats.mass;
 
@@ -170,7 +188,7 @@ export function step(s, input, dt, stats) {
   // Specific force excludes gravity, matching the pilot's felt load factor.
   s.alpha = alpha;
   s.sideslip = beta;
-  s.mach = sp / 340.3;
+  s.mach = sp / clamp(PHYS.speedOfSound - Math.max(0, s.p.y) * 0.002, 295, PHYS.speedOfSound);
   s.gForce = Math.sqrt(ax * ax + (ay + PHYS.g) * (ay + PHYS.g) + az * az) / PHYS.g;
   return s;
 }

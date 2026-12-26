@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { heightAt } from '../../../shared/terrain.js';
 import { getGraphicsSettings } from './GraphicsSettings.js';
+import { createTerrainMaterial, updateTerrainMaterial } from './TerrainMaterial.js';
+import { Atmosphere } from './Atmosphere.js';
+import { Vegetation } from './Vegetation.js';
+import { City } from './City.js';
 
 const CHUNK_SIZE = 1800;
 
@@ -15,8 +19,9 @@ function terrainColor(h, x, z, target) {
 }
 
 export class Environment {
-  constructor(scene) {
+  constructor(scene, renderer) {
     this.scene = scene;
+    this.renderer = renderer;
     this.group = new THREE.Group();
     scene.add(this.group);
     this.chunks = new Map();
@@ -24,37 +29,20 @@ export class Environment {
     this.pendingChunks = new Set();
     this.settings = getGraphicsSettings('high');
     this.quality = 'high';
-    this.terrainMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.02, side: THREE.DoubleSide });
+    this.terrainMaterial = createTerrainMaterial();
     this.airbaseMeshes = [];
     this._createSky();
     this._createWater();
+    this._createHorizon();
     this._createAirbase();
     this._createClouds();
+    this.vegetation = new Vegetation(scene, this.settings);
+    this.city = new City(scene, this.settings);
     this.setQuality(this.settings);
   }
 
   _createSky() {
-    const sunDirection = new THREE.Vector3(-0.4, 0.65, -0.65).normalize();
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false,
-      uniforms: { sunDirection: { value: sunDirection } },
-      vertexShader: `varying vec3 vWorld; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: `varying vec3 vWorld; uniform vec3 sunDirection;
-        void main(){
-          vec3 d=normalize(vWorld);
-          vec3 horizon=vec3(0.56,0.70,0.77);
-          vec3 zenith=vec3(0.055,0.18,0.36);
-          vec3 col=mix(horizon,zenith,pow(clamp(d.y,0.0,1.0),0.52));
-          float sun=pow(max(dot(d,normalize(sunDirection)),0.0),650.0);
-          col+=vec3(1.0,0.63,0.30)*sun*2.2;
-          float haze=pow(1.0-abs(d.y),8.0)*0.12;
-          col+=vec3(0.35,0.48,0.52)*haze;
-          gl_FragColor=vec4(col,1.0);
-        }`,
-    });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(45000, 32, 16), skyMat);
-    this.sky.frustumCulled = false;
-    this.group.add(this.sky);
+    this.atmosphere = new Atmosphere(this.scene, this.renderer, this.settings);
   }
 
   _createWater() {
@@ -63,16 +51,100 @@ export class Environment {
     const geo = new THREE.PlaneGeometry(60000, 60000, segments, segments);
     geo.rotateX(-Math.PI / 2);
     this.waterMaterial = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(-0.4, 0.65, -0.65).normalize() } },
+      uniforms: {
+        uTime: { value: 0 },
+        uSun: { value: new THREE.Vector3(-0.4, 0.22, -0.65).normalize() },
+        uFogColor: { value: new THREE.Color(0x9bb6c1) },
+        uFogDensity: { value: this.settings.fogDensity },
+      },
       vertexShader: `uniform float uTime; varying vec3 vWorld; varying float vWave;
-        void main(){ vec3 p=position; float w=sin(p.x*0.018+uTime*1.4)*1.1+cos(p.z*0.023+uTime)*0.75; p.y+=w; vWave=w; vec4 world=modelMatrix*vec4(p,1.0); vWorld=world.xyz; gl_Position=projectionMatrix*viewMatrix*world; }`,
-      fragmentShader: `uniform vec3 uSun; varying vec3 vWorld; varying float vWave;
-        void main(){ vec3 n=normalize(vec3(-0.08*cos(vWorld.x*0.018),1.0,-0.06*sin(vWorld.z*0.023))); vec3 viewDir=normalize(cameraPosition-vWorld); float spec=pow(max(dot(reflect(-normalize(uSun),n),viewDir),0.0),90.0); vec3 col=mix(vec3(0.055,0.19,0.25),vec3(0.16,0.38,0.43),0.5+vWave*0.12); col+=vec3(0.8,0.72,0.48)*spec*0.7; gl_FragColor=vec4(col,0.88); }`,
-      transparent: true, depthWrite: true,
+        void main(){ vec3 p=position; float w=sin(p.x*0.018+uTime*1.4)*1.1+cos(p.z*0.023+uTime)*0.75; p.y+=w; vWave=w; vec4 world=modelMatrix*vec4(p,1.0); vWorld=world.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0); }`,
+      fragmentShader: `uniform vec3 uSun; uniform vec3 uFogColor; uniform float uFogDensity; varying vec3 vWorld; varying float vWave;
+        void main(){
+          vec3 n=normalize(vec3(-0.08*cos(vWorld.x*0.018),1.0,-0.06*sin(vWorld.z*0.023)));
+          vec3 viewDir=normalize(cameraPosition-vWorld);
+          float spec=pow(max(dot(reflect(-normalize(uSun),n),viewDir),0.0),90.0);
+          float fresnel=pow(1.0-max(dot(n,viewDir),0.0),3.0);
+          vec3 col=mix(vec3(0.08,0.22,0.28),vec3(0.20,0.40,0.46),0.5+vWave*0.12);
+          col=mix(col,vec3(0.32,0.48,0.58),fresnel*0.48);
+          col+=vec3(0.8,0.72,0.48)*spec*0.7;
+          float fogDistance=distance(cameraPosition,vWorld);
+          float fogFactor=1.0-exp(-uFogDensity*uFogDensity*fogDistance*fogDistance);
+          col=mix(col,uFogColor,fogFactor);
+          gl_FragColor=vec4(col,0.74);
+        }`,
+      transparent: true, depthWrite: false,
     });
     this.water = new THREE.Mesh(geo, this.waterMaterial);
     this.water.position.y = -32;
     this.group.add(this.water);
+  }
+
+  _createHorizon() {
+    // A shared-grid square ring surrounds the detailed chunk square. Unlike
+    // a coarse plane underneath the chunks, it cannot poke through valleys
+    // or z-fight with the detailed terrain at the streamed boundary.
+    this.horizon = new THREE.Mesh(new THREE.BufferGeometry(), this.terrainMaterial);
+    this.horizon.receiveShadow = false;
+    this.horizon.frustumCulled = false;
+    this.horizonKey = '';
+    this.group.add(this.horizon);
+    this._rebuildHorizon(0, 0);
+  }
+
+  _rebuildHorizon(cx, cz) {
+    const radius = this.settings.terrainRadius;
+    const inner = (radius + 0.5) * CHUNK_SIZE;
+    const outer = 50000;
+    const centerX = (cx + 0.5) * CHUNK_SIZE;
+    const centerZ = (cz + 0.5) * CHUNK_SIZE;
+    const middleResolution = this.settings.preset === 'low' ? 16 : this.settings.preset === 'medium' ? 32 : 48;
+    const crossResolution = 8;
+    const positions = [], colors = [], indices = [];
+    const color = new THREE.Color();
+
+    // Use one global grid for the whole ring. The inner boundaries are grid
+    // coordinates, so every neighboring cell shares the same vertices; this
+    // avoids T-junctions between separate horizon strips.
+    const axis = (min, innerMin, innerMax, max) => {
+      const values = [];
+      const addRange = (a, b, segments) => {
+        for (let i = 0; i < segments; i++) values.push(a + (b - a) * i / segments);
+      };
+      addRange(min, innerMin, crossResolution);
+      addRange(innerMin, innerMax, middleResolution);
+      addRange(innerMax, max, crossResolution);
+      values.push(max);
+      return values;
+    };
+    const xs = axis(centerX - outer, centerX - inner, centerX + inner, centerX + outer);
+    const zs = axis(centerZ - outer, centerZ - inner, centerZ + inner, centerZ + outer);
+    for (const z of zs) for (const x of xs) {
+      const h = heightAt(x, z);
+      positions.push(x, h - 1, z);
+      terrainColor(h, x, z, color);
+      colors.push(color.r, color.g, color.b);
+    }
+    const stride = xs.length;
+    for (let iz = 0; iz < zs.length - 1; iz++) {
+      for (let ix = 0; ix < xs.length - 1; ix++) {
+        const xMid = (xs[ix] + xs[ix + 1]) * 0.5;
+        const zMid = (zs[iz] + zs[iz + 1]) * 0.5;
+        const inHole = xMid > centerX - inner && xMid < centerX + inner
+          && zMid > centerZ - inner && zMid < centerZ + inner;
+        if (inHole) continue;
+        const a = iz * stride + ix, b = a + 1, c = a + stride, d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    this.horizon.geometry.dispose();
+    this.horizon.geometry = geometry;
+    this.horizonKey = `${cx},${cz},${radius},${this.settings.preset}`;
   }
 
   _track(mesh, cast = false) {
@@ -154,14 +226,23 @@ export class Environment {
     this.group.add(this.clouds);
   }
 
+  _chunkResolution(cx, cz) {
+    const distance = Math.hypot(cx - this.centerCx, cz - this.centerCz);
+    const base = this.settings.terrainSegments;
+    if (distance <= 1) return base;
+    if (distance <= 2) return Math.max(6, Math.round(base * 0.65));
+    return Math.max(4, Math.round(base * 0.4));
+  }
+
   _makeChunk(cx, cz) {
     const positions = [], colors = [], indices = [];
     const color = new THREE.Color();
-    const n = this.settings.terrainSegments;
+    const n = this._chunkResolution(cx, cz);
+    const x0 = cx * CHUNK_SIZE, z0 = cz * CHUNK_SIZE;
     for (let iz = 0; iz <= n; iz++) {
       for (let ix = 0; ix <= n; ix++) {
-        const x = cx * CHUNK_SIZE + ix / n * CHUNK_SIZE;
-        const z = cz * CHUNK_SIZE + iz / n * CHUNK_SIZE;
+        const x = x0 + ix / n * CHUNK_SIZE;
+        const z = z0 + iz / n * CHUNK_SIZE;
         const h = heightAt(x, z);
         positions.push(x, h, z);
         terrainColor(h, x, z, color);
@@ -172,11 +253,40 @@ export class Environment {
       const a = iz * (n + 1) + ix, b = a + 1, c = a + n + 1, d = c + 1;
       indices.push(a, c, b, b, c, d);
     }
+
+    // Neighboring clipmap levels have different edge sampling rates. Vertical
+    // skirts hide the resulting T-junction cracks without forcing every chunk
+    // to use the most expensive resolution.
+    const skirtDepth = 100;
+    const gridIndex = (ix, iz) => iz * (n + 1) + ix;
+    const addSkirt = (edge) => {
+      const start = positions.length / 3;
+      for (const index of edge) {
+        const x = positions[index * 3], h = positions[index * 3 + 1], z = positions[index * 3 + 2];
+        const r = colors[index * 3], g = colors[index * 3 + 1], b = colors[index * 3 + 2];
+        positions.push(x, h, z, x, h - skirtDepth, z);
+        colors.push(r, g, b, r, g, b);
+      }
+      for (let i = 0; i < edge.length - 1; i++) {
+        const a = start + i * 2, b = a + 1, c = a + 2, d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+    };
+    const north = [], south = [], west = [], east = [];
+    for (let i = 0; i <= n; i++) {
+      north.push(gridIndex(i, 0));
+      south.push(gridIndex(i, n));
+      west.push(gridIndex(0, i));
+      east.push(gridIndex(n, i));
+    }
+    addSkirt(north); addSkirt(south); addSkirt(west); addSkirt(east);
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setIndex(indices); geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, this.terrainMaterial);
+    mesh.userData.resolution = n;
     mesh.receiveShadow = this.settings.shadows;
     mesh.frustumCulled = true;
     return mesh;
@@ -185,7 +295,12 @@ export class Environment {
   update(center, settings = this.settings) {
     if (typeof settings === 'string') settings = getGraphicsSettings(settings);
     if (settings !== this.settings) this.setQuality(settings);
+    this.vegetation?.update(center, this.settings);
+    this.city?.update(center, this.settings);
     const cx = Math.floor(center.x / CHUNK_SIZE), cz = Math.floor(center.z / CHUNK_SIZE);
+    this.centerCx = cx; this.centerCz = cz;
+    const horizonKey = `${cx},${cz},${this.settings.terrainRadius},${this.settings.preset}`;
+    if (horizonKey !== this.horizonKey) this._rebuildHorizon(cx, cz);
     const key = `${cx},${cz},${this.quality},${this.settings.terrainRadius},${this.settings.terrainSegments}`;
     if (key !== this.centerKey) {
       this.centerKey = key;
@@ -193,11 +308,16 @@ export class Environment {
       const wanted = new Set();
       for (let dz = -radius; dz <= radius; dz++) for (let dx = -radius; dx <= radius; dx++) wanted.add(`${cx + dx},${cz + dz}`);
       for (const [chunkKey, chunk] of this.chunks) {
-        if (!wanted.has(chunkKey)) {
+        const [chunkX, chunkZ] = chunkKey.split(',').map(Number);
+        const lodChanged = chunk.userData.resolution !== this._chunkResolution(chunkX, chunkZ);
+        if (!wanted.has(chunkKey) || lodChanged) {
           this.group.remove(chunk); chunk.geometry.dispose(); this.chunks.delete(chunkKey);
         }
       }
-      // Generate nearest chunks first and spread the CPU cost over frames.
+      // Build the complete ring on center changes. A partial ring leaves holes
+      // through which the water plane is visible, especially after respawn or
+      // on slow devices. The height field is cached, so this is inexpensive
+      // compared with a visible hole in the world.
       const ordered = [...wanted].sort((a, b) => {
         const [ax, az] = a.split(',').map(Number), [bx, bz] = b.split(',').map(Number);
         return (Math.abs(ax - cx) + Math.abs(az - cz)) - (Math.abs(bx - cx) + Math.abs(bz - cz));
@@ -205,9 +325,7 @@ export class Environment {
       this.pendingChunks = new Set(ordered.filter((chunkKey) => !this.chunks.has(chunkKey)));
     }
     if (!this.pendingChunks?.size) return;
-    let budget = this.settings.terrainRadius >= 3 ? 3 : 6;
     for (const chunkKey of this.pendingChunks) {
-      if (budget-- <= 0) break;
       const [x, z] = chunkKey.split(',').map(Number);
       const chunk = this._makeChunk(x, z);
       this.chunks.set(chunkKey, chunk); this.group.add(chunk);
@@ -217,7 +335,12 @@ export class Environment {
 
   updateTime(time, cameraPosition) {
     this.waterMaterial.uniforms.uTime.value = time;
-    this.sky.position.copy(cameraPosition);
+    this.waterMaterial.uniforms.uSun.value.copy(this.atmosphere.sunDirection);
+    if (this.scene.fog) {
+      this.waterMaterial.uniforms.uFogColor.value.copy(this.scene.fog.color);
+      this.waterMaterial.uniforms.uFogDensity.value = this.scene.fog.density;
+    }
+    this.atmosphere.updateTime(time, cameraPosition);
     if (this.windsock) this.windsock.rotation.y = Math.sin(time * 0.7) * 0.18;
   }
 
@@ -228,6 +351,7 @@ export class Environment {
       || this.settings.terrainSegments !== settings.terrainSegments;
     this.settings = settings;
     this.quality = settings.preset || 'high';
+    this.horizonKey = '';
     if (terrainChanged) {
       this.centerKey = '';
       this.pendingChunks = new Set();
@@ -246,8 +370,10 @@ export class Environment {
     }
     this.cloudSprites?.forEach((sprite, index) => { sprite.visible = index < settings.cloudCount; });
     if (this.cloudMaterial) this.cloudMaterial.opacity = this.quality === 'low' ? 0.22 : 0.34;
-    this.terrainMaterial.flatShading = this.quality === 'low';
-    this.terrainMaterial.needsUpdate = true;
+    updateTerrainMaterial(this.terrainMaterial, settings);
+    this.atmosphere?.setQuality(settings);
+    this.vegetation?.setQuality(settings);
+    this.city?.setQuality(settings);
     for (const mesh of this.airbaseMeshes) {
       mesh.receiveShadow = settings.shadows;
       if (mesh.isMesh && !mesh.isInstancedMesh) mesh.castShadow = settings.shadows && mesh.geometry?.parameters?.height > 10;
@@ -256,6 +382,9 @@ export class Environment {
   }
 
   dispose() {
+    this.vegetation?.dispose();
+    this.city?.dispose();
+    this.atmosphere?.dispose();
     for (const chunk of this.chunks.values()) chunk.geometry.dispose();
     this.chunks.clear();
     this.group.traverse((object) => {

@@ -11,6 +11,8 @@ const CinematicShader = {
     uTime: { value: 0 },
     uSpeed: { value: 0 },
     uMotionBlur: { value: 0 },
+    uGodRays: { value: 0 },
+    uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
     uVignette: { value: 0.32 },
     uGrain: { value: 0.012 },
     uResolution: { value: new THREE.Vector2(1, 1) },
@@ -27,6 +29,8 @@ const CinematicShader = {
     uniform float uTime;
     uniform float uSpeed;
     uniform float uMotionBlur;
+    uniform float uGodRays;
+    uniform vec2 uSunScreen;
     uniform float uVignette;
     uniform float uGrain;
     uniform vec2 uResolution;
@@ -49,6 +53,18 @@ const CinematicShader = {
         }
         color = blurred / weightSum;
       }
+      if (uGodRays > 0.001) {
+        vec2 sunDelta = (uSunScreen - uv) / 10.0;
+        vec2 rayUv = uv;
+        float rays = 0.0;
+        for (int i = 0; i < 10; i++) {
+          rayUv += sunDelta;
+          vec3 rayColor = sampleColor(clamp(rayUv, vec2(0.001), vec2(0.999)));
+          float brightness = max(dot(rayColor, vec3(0.2126, 0.7152, 0.0722)) - 1.8, 0.0);
+          rays += min(brightness, 2.0) * (1.0 - float(i) / 14.0);
+        }
+        color += vec3(1.0, 0.62, 0.28) * rays * uGodRays * 0.012;
+      }
       float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
       color = mix(vec3(luma), color, 1.12);
       color *= vec3(0.97, 1.015, 1.055);
@@ -70,6 +86,7 @@ export class PostFX {
     this.camera = camera;
     this.enabled = false;
     this.motionBlurEnabled = false;
+    this.godRaysEnabled = false;
     this.composer = new EffectComposer(renderer);
     this.renderPass = new RenderPass(scene, camera);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 0.82);
@@ -89,14 +106,16 @@ export class PostFX {
 
   setPixelRatio(ratio) { this.composer.setPixelRatio(ratio); }
 
-  setEnabled(enabled, bloom = false, motionBlur = false) {
+  setEnabled(enabled, bloom = false, motionBlur = false, godRays = false) {
     this.enabled = enabled;
     this.motionBlurEnabled = motionBlur;
+    this.godRaysEnabled = godRays;
     this.bloomPass.enabled = enabled && bloom;
     this.gradePass.uniforms.uMotionBlur.value = 0;
+    this.gradePass.uniforms.uGodRays.value = 0;
   }
 
-  render(dt, time, speed) {
+  render(dt, time, speed, sunScreen = null) {
     if (!this.enabled) {
       this.renderer.render(this.scene, this.camera);
       return;
@@ -106,6 +125,8 @@ export class PostFX {
     this.gradePass.uniforms.uMotionBlur.value = this.motionBlurEnabled
       ? Math.max(0, Math.min(0.8, (speed - 180) / 650))
       : 0;
+    this.gradePass.uniforms.uGodRays.value = this.godRaysEnabled && sunScreen?.visible ? 1 : 0;
+    if (sunScreen) this.gradePass.uniforms.uSunScreen.value.set(sunScreen.x, sunScreen.y);
     this.composer.render(dt);
   }
 

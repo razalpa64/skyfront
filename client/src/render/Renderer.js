@@ -24,13 +24,13 @@ export class Renderer {
     this.renderer.setPixelRatio(Math.min(2, this.settings.pixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.45;
     this.renderer.shadowMap.enabled = this.settings.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
-    this.scene.add(new THREE.HemisphereLight(0xc4e8ff, 0x34443a, 1.25));
-    this.sun = new THREE.DirectionalLight(0xffe0b0, 2.1);
+    this.scene.add(new THREE.HemisphereLight(0xc4e8ff, 0x34443a, 1.6));
+    this.sun = new THREE.DirectionalLight(0xffe0b0, 2.4);
     this.sun.position.set(-3000, 5000, -4000);
     this.sun.castShadow = this.settings.shadows;
     this.sun.shadow.mapSize.set(this.settings.shadowMapSize, this.settings.shadowMapSize);
@@ -45,7 +45,7 @@ export class Renderer {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
-    this.environment = new Environment(this.scene);
+    this.environment = new Environment(this.scene, this.renderer);
     this.effects = new Effects(this.scene);
     this.models = new Map();
     this.projectiles = new Map();
@@ -107,10 +107,14 @@ export class Renderer {
     this.scene.fog.density = settings.fogDensity;
     this.environment.setQuality(settings);
     this.effects.setQuality?.(settings);
-    for (const model of this.models.values()) model.setShadows?.(settings.shadows);
+    for (const model of this.models.values()) {
+      model.setShadows?.(settings.shadows);
+      model.setQuality?.(settings);
+    }
     this.showcase?.setShadows?.(settings.shadows);
+    this.showcase?.setQuality?.(settings);
     if (settings.postProcessing) this._ensurePostFX();
-    if (this.postFX) this.postFX.setEnabled(settings.postProcessing, settings.bloom, settings.motionBlur);
+    if (this.postFX) this.postFX.setEnabled(settings.postProcessing, settings.bloom, settings.motionBlur, settings.godRays);
     this.resize();
   }
 
@@ -141,6 +145,7 @@ export class Renderer {
         if (old) { this.scene.remove(old.group); old.dispose(); }
         const model = new AircraftModel(p.klass);
         model.setShadows(this.settings.shadows);
+        model.setQuality(this.settings);
         this.models.set(p.id, model);
         this.scene.add(model.group);
       }
@@ -152,6 +157,7 @@ export class Renderer {
     if (this.models.has(id)) return this.models.get(id);
     const model = new AircraftModel(klass);
     model.setShadows(this.settings.shadows);
+    model.setQuality(this.settings);
     this.models.set(id, model);
     this.scene.add(model.group);
     return model;
@@ -182,6 +188,17 @@ export class Renderer {
   project(position) {
     const v = new THREE.Vector3(position.x, position.y, position.z).project(this.camera);
     return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, visible: v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
+  }
+
+  _sunScreen() {
+    this.camera.updateMatrixWorld();
+    const world = this.camera.position.clone().addScaledVector(this.environment.atmosphere.sunDirection, 10000);
+    const projected = world.project(this.camera);
+    return {
+      x: projected.x * 0.5 + 0.5,
+      y: projected.y * 0.5 + 0.5,
+      visible: projected.z > -1 && projected.z < 1 && Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1,
+    };
   }
 
   renderFrame({ own, input, remoteStates = [], projectiles = [], dt = 0.016, time = 0 }) {
@@ -215,9 +232,13 @@ export class Renderer {
       const chaseDistance = 29 + Math.min(10, speed * 0.018);
       const desired = position.clone().addScaledVector(f, -chaseDistance).addScaledVector(u, 7.5).addScaledVector(r, 1.5);
       desired.y = Math.max(desired.y, heightAt(desired.x, desired.z) + 4);
-      if (!this.hasCameraTarget) { this.camera.position.copy(desired); this.hasCameraTarget = true; }
-      else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 5.5));
-      this.camera.lookAt(position.clone().addScaledVector(f, 34).addScaledVector(u, 1.5));
+      if (!this.hasCameraTarget || this.camera.position.distanceToSquared(desired) > 10000) {
+        this.camera.position.copy(desired);
+        this.hasCameraTarget = true;
+      } else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 5.5));
+      // Aim just ahead of the airframe, not far above it: the jet remains
+      // readable near the center while the horizon stays visible above it.
+      this.camera.lookAt(position.clone().addScaledVector(f, 12));
       this.camera.fov += ((58 + Math.min(14, speed / 45)) - this.camera.fov) * Math.min(1, dt * 3);
     } else {
       const desired = position.clone().addScaledVector(f, 2.7).addScaledVector(u, 1.35);
@@ -235,12 +256,12 @@ export class Renderer {
     }
     this.camera.updateProjectionMatrix();
 
-    this.sun.position.set(own.p.x - 1600, own.p.y + 2400, own.p.z - 1800);
+    this.sun.position.set(own.p.x, own.p.y, own.p.z).addScaledVector(this.environment.atmosphere.sunDirection, 5000);
     this.sun.target.position.set(own.p.x, own.p.y, own.p.z);
     this.sun.target.updateMatrixWorld();
     this.environment.updateTime(time, this.camera.position);
     if (this.postFX && this.settings.postProcessing) {
-      try { this.postFX.render(dt || 0.016, time, speed); }
+      try { this.postFX.render(dt || 0.016, time, speed, this._sunScreen()); }
       catch (error) {
         console.warn('Post-processing failed; falling back to direct rendering.', error);
         this.postFXFailed = true;
@@ -259,6 +280,7 @@ export class Renderer {
     }
     this.showcase = new AircraftModel(klass);
     this.showcase.setShadows(this.settings.shadows);
+    this.showcase.setQuality(this.settings);
     this.showcase.group.visible = true;
     this.scene.add(this.showcase.group);
     return this.showcase;
@@ -281,7 +303,7 @@ export class Renderer {
     this.camera.lookAt(0, 280, 0);
     this.camera.fov = 50;
     this.camera.updateProjectionMatrix();
-    this.sun.position.set(-1600, 2600, -1800);
+    this.sun.position.set(0, 280, 0).addScaledVector(this.environment.atmosphere.sunDirection, 5000);
     this.sun.target.position.set(0, 280, 0);
     this.sun.target.updateMatrixWorld();
     this.environment.updateTime(time, this.camera.position);
@@ -294,6 +316,8 @@ export class Renderer {
     for (const model of this.models.values()) model.dispose();
     this.showcase?.dispose();
     this.postFX?.dispose();
+    this.projectileGeometry.dispose();
+    this.projectileMaterial.dispose();
     this.effects.dispose?.();
     this.environment.dispose?.();
     this.renderer.dispose();
