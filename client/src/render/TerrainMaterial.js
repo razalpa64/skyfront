@@ -61,8 +61,11 @@ export function createTerrainMaterial() {
       `#include <color_fragment>
        if (uTerrainDetail > 0.01) {
          vec3 terrainN = normalize(vTerrainNormal);
-         float terrainFine = terrainNoise(vTerrainWorld.xz * 0.31 + vTerrainWorld.y * 0.013);
+         float terrainFine = terrainNoise(vTerrainWorld.xz * 0.11 + vTerrainWorld.y * 0.006);
          float terrainBroad = terrainFbm(vTerrainWorld.xz * 0.018);
+         float terrainDistance = distance(cameraPosition, vTerrainWorld);
+         float terrainFineFade = 1.0 - smoothstep(250.0, 1400.0, terrainDistance);
+         terrainFine = mix(0.5, terrainFine, terrainFineFade);
          float terrainSlope = 1.0 - clamp(terrainN.y, 0.0, 1.0);
          float rockMask = smoothstep(0.16, 0.58, terrainSlope + (terrainBroad - 0.5) * 0.24);
          float snowMask = smoothstep(uTerrainSnowLine, uTerrainSnowLine + 420.0,
@@ -79,7 +82,7 @@ export function createTerrainMaterial() {
        }`,
     );
   };
-  material.customProgramCacheKey = () => 'skyfront-terrain-splat-v1';
+  material.customProgramCacheKey = () => 'skyfront-terrain-splat-v2';
   return material;
 }
 
@@ -88,6 +91,8 @@ export function updateTerrainMaterial(material, settings) {
   if (!uniforms) return;
   uniforms.uTerrainDetail.value = settings.preset === 'low' ? 0 : settings.preset === 'medium' ? 0.7 : 1;
   uniforms.uTerrainSnowLine.value = settings.preset === 'low' ? 1250 : 1050;
-  material.flatShading = settings.preset === 'low';
+  // Keep interpolated normals across LOD changes. Flat shading on the coarse
+  // low-tier chunks produces large dark triangular facets across the ground.
+  material.flatShading = false;
   material.needsUpdate = true;
 }

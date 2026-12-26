@@ -1,6 +1,8 @@
 import { Renderer } from './render/Renderer.js';
 import { NetChannel } from './net/NetChannel.js';
+import { LocalChannel } from './net/LocalChannel.js';
 import { cloneState, inputFromMessage, interpolateState } from './net/ClientState.js';
+import { SKYFRONT_STATIC_HOSTING, SKYFRONT_WS_URL } from './config.js';
 import { HUD } from './ui/HUD.js';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { loadGraphicsPreference, saveGraphicsPreference, normalizeCustom } from './render/GraphicsSettings.js';
@@ -31,6 +33,7 @@ let ownName = 'Pilot';
 let ownToken = null;
 let inGame = false;
 let connected = false;
+let gameMode = 'multiplayer';
 let predicted = null;
 let pendingInputs = [];
 let snapshots = [];
@@ -152,27 +155,54 @@ function ensureRenderer() {
   }
 }
 
-function startGame() {
+function shouldUseSoloAutomatically() {
+  // Vercel's static output cannot provide a persistent WebSocket endpoint.
+  // Keep an explicit solo path for that deployment, and for the older deployed
+  // build which predates the generated static-hosting flag.
+  return !SKYFRONT_WS_URL && (SKYFRONT_STATIC_HOSTING || /(^|\.)vercel\.app$/i.test(location.hostname));
+}
+
+function updateLaunchMode() {
+  const automaticSolo = shouldUseSoloAutomatically();
+  launchButton.innerHTML = automaticSolo ? 'ENTER SOLO FLIGHT <span>→</span>' : 'ENTER DOGFIGHT <span>→</span>';
+  $('solo-button').classList.toggle('hidden', automaticSolo);
+  if (!inGame) {
+    $('menu-message').textContent = automaticSolo
+      ? 'Solo flight is ready on this static deployment. Multiplayer needs a WebSocket backend.'
+      : 'Two or more browser windows can join the same arena. Solo flight is always available.';
+  }
+}
+
+function startGame(requestedMode = 'multiplayer') {
   if (!ensureRenderer()) return;
+  // The menu camera can be anywhere in the world. Force the first flight
+  // frame to snap to the selected chase/cockpit eye point instead of lerping
+  // through the airframe on slow devices.
+  renderer.hasCameraTarget = false;
+  const useSolo = requestedMode === 'solo' || shouldUseSoloAutomatically();
+  gameMode = useSolo ? 'solo' : 'multiplayer';
   const name = (nameInput.value || 'Pilot').trim().slice(0, 16) || 'Pilot';
   ownName = name;
-  ownToken = storageGet('skyfront.token');
+  ownToken = useSolo ? null : storageGet('skyfront.token');
   ownKlass = selectedClass;
   currentInput.assist = selectedAssist;
   inGame = false; connected = false; predicted = null; pendingInputs = []; snapshots = []; lastSnapshot = null;
   wasSupersonic = false;
   launchButton.disabled = true;
-  $('menu-message').textContent = 'Connecting to the authoritative arena…';
-  hud.setStatus('CONNECTING');
+  hud.showDisconnect(false);
+  $('menu-message').textContent = useSolo ? 'Preparing solo flight…' : 'Connecting to the authoritative arena…';
+  hud.setStatus(useSolo ? 'SOLO' : 'CONNECTING');
   audio.init().catch(() => {});
   if (net) net.disconnect();
-  net = new NetChannel({
+  const Channel = useSolo ? LocalChannel : NetChannel;
+  net = new Channel({
     name, klass: ownKlass, token: ownToken,
     onWelcome: handleWelcome,
     onSnapshot: handleSnapshot,
     onStatus: handleStatus,
     onPong: (value) => { ping = value; },
     onInputSent: (msg) => {
+      if (net?.isLocal) return;
       pendingInputs.push({ seq: msg.seq, input: inputFromMessage(msg) });
       if (pendingInputs.length > 180) pendingInputs.shift();
     },
@@ -185,8 +215,7 @@ function handleWelcome(msg) {
   ownKlass = msg.klass;
   ownName = msg.name || ownName;
   ownToken = msg.token;
-  storageSet('skyfront.token', ownToken);
-  window.__skyfrontOwnId = ownId;
+  if (!net?.isLocal) storageSet('skyfront.token', ownToken);
   predicted = localState(msg.you);
   pendingInputs = [];
   snapshots = [];
@@ -195,7 +224,8 @@ function handleWelcome(msg) {
   accumulator = 0;
   hud.showGame();
   hud.showDisconnect(false);
-  hud.setStatus('CONNECTED');
+  hud.setStatus(net?.isLocal ? 'SOLO FLIGHT' : 'CONNECTED');
+  $('mode-label').textContent = net?.isLocal ? 'SOLO FLIGHT · LOCAL SIMULATION' : 'DOGFIGHT ARENA';
   launchButton.disabled = false;
   renderer.addAircraft(ownId, ownKlass);
   net.sendInput(currentInput);
@@ -203,23 +233,32 @@ function handleWelcome(msg) {
 
 function handleStatus(status, detail) {
   if (status === 'connecting') {
-    hud.setStatus('CONNECTING');
-    if (!inGame) $('menu-message').textContent = 'Connecting to the authoritative arena…';
+    hud.setStatus(gameMode === 'solo' ? 'SOLO' : 'CONNECTING');
+    if (!inGame) $('menu-message').textContent = gameMode === 'solo' ? 'Preparing solo flight…' : 'Connecting to the authoritative arena…';
   } else if (status === 'connected') {
-    hud.setStatus('CONNECTED');
+    if (!inGame) hud.setStatus(gameMode === 'solo' ? 'SOLO FLIGHT' : 'CONNECTED');
   } else if (status === 'reconnecting') {
     connected = false;
-    hud.setStatus('RECONNECTING');
-    hud.showDisconnect(true);
+    if (inGame) {
+      hud.setStatus('RECONNECTING');
+      hud.showDisconnect(true, 'Multiplayer connection lost. Reconnecting, or return to solo flight.');
+    } else {
+      hud.showDisconnect(false);
+      hud.setStatus('MULTIPLAYER UNAVAILABLE');
+      $('menu-message').textContent = 'Multiplayer is unavailable. Choose FLY SOLO to enter immediately.';
+      launchButton.disabled = false;
+    }
   } else if (status === 'error') {
     hud.setStatus('CONNECTION ERROR', detail || '');
     if (!inGame) {
-      $('menu-message').textContent = 'Could not reach the game server. Check the server and try again.';
+      hud.showDisconnect(false);
+      $('menu-message').textContent = 'Multiplayer could not be reached. Choose FLY SOLO to enter immediately.';
       launchButton.disabled = false;
     }
   } else if (status === 'closed') {
     connected = false;
     hud.setStatus('DISCONNECTED');
+    if (!inGame) hud.showDisconnect(false);
   }
 }
 
@@ -231,12 +270,19 @@ function handleSnapshot(msg) {
   lastSnapshot = msg;
   const ownSnapshot = msg.players.find((p) => p.id === ownId);
   if (ownSnapshot) {
-    // Reconcile to the server state, then replay intents not acknowledged by it.
-    const ack = Number.isFinite(msg.youSeq) ? msg.youSeq : 0;
-    pendingInputs = pendingInputs.filter((item) => item.seq > ack);
-    predicted = localState(ownSnapshot);
-    const stats = AIRCRAFT[ownKlass];
-    for (const item of pendingInputs) step(predicted, item.input, DT, stats);
+    if (net?.isLocal) {
+      // LocalChannel already ticks the shared flight model at a fixed rate.
+      // Do not run a second prediction step on every rendered frame.
+      predicted = localState(ownSnapshot);
+      pendingInputs = [];
+    } else {
+      // Reconcile to the server state, then replay intents not acknowledged by it.
+      const ack = Number.isFinite(msg.youSeq) ? msg.youSeq : 0;
+      pendingInputs = pendingInputs.filter((item) => item.seq > ack);
+      predicted = localState(ownSnapshot);
+      const stats = AIRCRAFT[ownKlass];
+      for (const item of pendingInputs) step(predicted, item.input, DT, stats);
+    }
     accumulator = 0;
   }
   renderer.syncAircraft(msg.players);
@@ -362,8 +408,8 @@ function frame(now) {
   }
   if (!renderer) return;
   if (inGame && predicted) {
-    if (connected) {
-      updateInput(dt);
+    if (connected) updateInput(dt);
+    if (connected && !net?.isLocal) {
       accumulator += dt;
       let count = 0;
       const maxSteps = Math.ceil(0.25 / DT);
@@ -417,7 +463,8 @@ document.querySelectorAll('.aircraft-card').forEach((button) => {
     if (!inGame) renderer?.setShowcaseAircraft(selectedClass);
   });
 });
-launchButton.addEventListener('click', startGame);
+launchButton.addEventListener('click', () => startGame());
+$('solo-button').addEventListener('click', () => startGame('solo'));
 $('camera-button').addEventListener('click', () => { if (renderer) renderer.toggleCamera(); });
 $('audio-button').addEventListener('click', async () => {
   await audio.init().catch(() => {});
@@ -452,9 +499,11 @@ for (const id of ['assist-select', 'hud-assist-select']) {
 }
 syncGraphicsSelects();
 populateGraphicsControls();
+updateLaunchMode();
 for (const id of ['respawn-button', 'dead-respawn-button']) $(id).addEventListener('click', () => net?.requestRespawn());
 $('reconnect-button').addEventListener('click', () => {
-  if (net) { net.manualClose = false; net.connect(); }
+  if (net?.isLocal) startGame('solo');
+  else if (net) { net.manualClose = false; net.connect(); }
   else startGame();
 });
 

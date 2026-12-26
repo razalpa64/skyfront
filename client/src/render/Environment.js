@@ -8,13 +8,36 @@ import { City } from './City.js';
 
 const CHUNK_SIZE = 1800;
 
+const TERRAIN_PALETTE = [
+  new THREE.Color().setRGB(0.20, 0.27, 0.25),
+  new THREE.Color().setRGB(0.38, 0.46, 0.27),
+  new THREE.Color().setRGB(0.29, 0.37, 0.27),
+  new THREE.Color().setRGB(0.43, 0.40, 0.36),
+  new THREE.Color().setRGB(0.78, 0.82, 0.84),
+];
+const TERRAIN_BANDS = [-18, 90, 650, 1250];
+const TERRAIN_BLEND_WIDTH = [160, 180, 300, 350];
+
+function smoothstep(edge0, edge1, value) {
+  const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 function terrainColor(h, x, z, target) {
   const variation = 0.92 + 0.08 * Math.sin(x * 0.017 + z * 0.013);
-  if (h < -18) target.setRGB(0.20 * variation, 0.27 * variation, 0.25 * variation);
-  else if (h < 90) target.setRGB(0.38 * variation, 0.46 * variation, 0.27 * variation);
-  else if (h < 650) target.setRGB(0.29 * variation, 0.37 * variation, 0.27 * variation);
-  else if (h < 1250) target.setRGB(0.43 * variation, 0.40 * variation, 0.36 * variation);
-  else target.setRGB(0.78 * variation, 0.82 * variation, 0.84 * variation);
+  let band = 0;
+  while (band < TERRAIN_BANDS.length && h > TERRAIN_BANDS[band]) band++;
+  if (band === 0) target.copy(TERRAIN_PALETTE[0]);
+  else {
+    const index = band - 1;
+    const width = TERRAIN_BLEND_WIDTH[index];
+    const threshold = TERRAIN_BANDS[index];
+    const blend = smoothstep(threshold - width / 2, threshold + width / 2, h);
+    target.copy(TERRAIN_PALETTE[index]).lerp(TERRAIN_PALETTE[index + 1], blend);
+  }
+  // Smooth height transitions prevent coarse LOD triangles from becoming
+  // hard-edged color patches while retaining the elevation palette.
+  target.multiplyScalar(variation);
   return target;
 }
 
@@ -30,6 +53,10 @@ export class Environment {
     this.settings = getGraphicsSettings('high');
     this.quality = 'high';
     this.terrainMaterial = createTerrainMaterial();
+    // Coarse low-tier chunks should not interpolate hard elevation colors or
+    // normals across large triangles. Higher tiers keep the detailed PBR splat.
+    this.lowTerrainMaterial = new THREE.MeshBasicMaterial({ color: 0x71836a, side: THREE.DoubleSide });
+    this.activeTerrainMaterial = this.terrainMaterial;
     this.airbaseMeshes = [];
     this._createSky();
     this._createWater();
@@ -59,19 +86,24 @@ export class Environment {
       },
       vertexShader: `uniform float uTime; varying vec3 vWorld; varying float vWave;
         void main(){ vec3 p=position; float w=sin(p.x*0.018+uTime*1.4)*1.1+cos(p.z*0.023+uTime)*0.75; p.y+=w; vWave=w; vec4 world=modelMatrix*vec4(p,1.0); vWorld=world.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0); }`,
-      fragmentShader: `uniform vec3 uSun; uniform vec3 uFogColor; uniform float uFogDensity; varying vec3 vWorld; varying float vWave;
+      fragmentShader: `uniform float uTime; uniform vec3 uSun; uniform vec3 uFogColor; uniform float uFogDensity; varying vec3 vWorld; varying float vWave;
         void main(){
-          vec3 n=normalize(vec3(-0.08*cos(vWorld.x*0.018),1.0,-0.06*sin(vWorld.z*0.023)));
+          vec2 p=vWorld.xz;
+          float a=sin(p.x*0.018+uTime*1.4)+cos(p.y*0.023-uTime*0.8);
+          float b=sin(p.x*0.071-p.y*0.043+uTime*2.1);
+          float c=cos(p.x*0.16+p.y*0.11-uTime*2.8);
+          vec3 n=normalize(vec3(-0.10*cos(p.x*0.018+uTime*1.4)-0.035*b-0.012*c,1.0,-0.08*sin(p.y*0.023-uTime*0.8)+0.03*b+0.01*c));
           vec3 viewDir=normalize(cameraPosition-vWorld);
-          float spec=pow(max(dot(reflect(-normalize(uSun),n),viewDir),0.0),90.0);
+          float spec=pow(max(dot(reflect(-normalize(uSun),n),viewDir),0.0),150.0);
+          float broadSpec=pow(max(dot(reflect(-normalize(uSun),n),viewDir),0.0),18.0);
           float fresnel=pow(1.0-max(dot(n,viewDir),0.0),3.0);
-          vec3 col=mix(vec3(0.08,0.22,0.28),vec3(0.20,0.40,0.46),0.5+vWave*0.12);
-          col=mix(col,vec3(0.32,0.48,0.58),fresnel*0.48);
-          col+=vec3(0.8,0.72,0.48)*spec*0.7;
+          vec3 col=mix(vec3(0.025,0.12,0.17),vec3(0.12,0.32,0.39),0.5+vWave*0.10+a*0.025);
+          col=mix(col,vec3(0.34,0.52,0.62),fresnel*0.62);
+          col+=vec3(1.0,0.82,0.55)*(spec*1.15+broadSpec*0.055);
           float fogDistance=distance(cameraPosition,vWorld);
           float fogFactor=1.0-exp(-uFogDensity*uFogDensity*fogDistance*fogDistance);
           col=mix(col,uFogColor,fogFactor);
-          gl_FragColor=vec4(col,0.74);
+          gl_FragColor=vec4(col,mix(0.78,0.91,fresnel));
         }`,
       transparent: true, depthWrite: false,
     });
@@ -84,7 +116,7 @@ export class Environment {
     // A shared-grid square ring surrounds the detailed chunk square. Unlike
     // a coarse plane underneath the chunks, it cannot poke through valleys
     // or z-fight with the detailed terrain at the streamed boundary.
-    this.horizon = new THREE.Mesh(new THREE.BufferGeometry(), this.terrainMaterial);
+    this.horizon = new THREE.Mesh(new THREE.BufferGeometry(), this.activeTerrainMaterial);
     this.horizon.receiveShadow = false;
     this.horizon.frustumCulled = false;
     this.horizonKey = '';
@@ -98,8 +130,8 @@ export class Environment {
     const outer = 50000;
     const centerX = (cx + 0.5) * CHUNK_SIZE;
     const centerZ = (cz + 0.5) * CHUNK_SIZE;
-    const middleResolution = this.settings.preset === 'low' ? 16 : this.settings.preset === 'medium' ? 32 : 48;
-    const crossResolution = 8;
+    const middleResolution = this.settings.preset === 'low' ? 12 : this.settings.preset === 'medium' ? 20 : this.settings.preset === 'ultra' ? 36 : 28;
+    const crossResolution = 4;
     const positions = [], colors = [], indices = [];
     const color = new THREE.Color();
 
@@ -120,9 +152,13 @@ export class Environment {
     const xs = axis(centerX - outer, centerX - inner, centerX + inner, centerX + outer);
     const zs = axis(centerZ - outer, centerZ - inner, centerZ + inner, centerZ + outer);
     for (const z of zs) for (const x of xs) {
-      const h = heightAt(x, z);
+      // Vertices strictly inside the detailed-chunk hole are not referenced by
+      // any horizon triangle. Avoid evaluating the expensive height field for
+      // them; boundary vertices still meet the streamed terrain exactly.
+      const insideHole = x > centerX - inner && x < centerX + inner && z > centerZ - inner && z < centerZ + inner;
+      const h = insideHole ? -1000 : heightAt(x, z);
       positions.push(x, h - 1, z);
-      terrainColor(h, x, z, color);
+      if (insideHole) color.setRGB(0, 0, 0); else terrainColor(h, x, z, color);
       colors.push(color.r, color.g, color.b);
     }
     const stride = xs.length;
@@ -206,23 +242,78 @@ export class Environment {
   }
 
   _createClouds() {
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+    const size = 128;
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
-    const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    gradient.addColorStop(0, 'rgba(255,255,255,.65)'); gradient.addColorStop(0.45, 'rgba(235,244,247,.32)'); gradient.addColorStop(1, 'rgba(220,235,240,0)');
-    ctx.fillStyle = gradient; ctx.fillRect(0, 0, 128, 128);
-    const texture = new THREE.CanvasTexture(canvas);
-    this.cloudMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true, opacity: 0.34, depthWrite: false, fog: true });
-    this.clouds = new THREE.Group();
-    this.cloudSprites = [];
-    for (let i = 0; i < 64; i++) {
-      const sprite = new THREE.Sprite(this.cloudMaterial);
-      const a = i * 2.39996, r = 1800 + (i % 9) * 1250;
-      sprite.position.set(Math.cos(a) * r, 1750 + (i % 7) * 170, Math.sin(a) * r);
-      const scale = 420 + (i % 5) * 130;
-      sprite.scale.set(scale * 1.8, scale * 0.55, 1);
-      this.cloudSprites.push(sprite); this.clouds.add(sprite);
+    const image = ctx.createImageData(size, size);
+    const hash = (x, y) => {
+      const n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
+      return ((n ^ (n >>> 13)) >>> 0) / 4294967295;
+    };
+    const noise = (x, y) => {
+      const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+      const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+      return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy;
+    };
+    const fbm = (x, y) => noise(x, y) * 0.55 + noise(x * 2.03 + 7, y * 2.03 + 11) * 0.28 + noise(x * 4.1 + 19, y * 4.1 + 23) * 0.17;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const nx = x / size * 4 - 2, ny = y / size * 4 - 2;
+      const radial = Math.max(0, 1 - Math.hypot(nx * 0.68, ny) / 1.75);
+      const warp = fbm(nx * 1.2 + 11, ny * 1.2 + 3) - 0.5;
+      const billow = fbm(nx * 2.4 + warp * 2 + 4, ny * 2.4 + warp * 2 + 9);
+      const detail = fbm(nx * 6.5 + 17, ny * 6.5 + 23);
+      const density = radial * (0.18 + billow * 0.95) + detail * 0.12;
+      const t = Math.max(0, Math.min(1, (density - 0.28) / 0.34));
+      const alpha = t * t * (3 - 2 * t) * Math.min(1, radial * 1.4);
+      const shade = Math.round(175 + billow * 65 + detail * 15);
+      const offset = (y * size + x) * 4;
+      image.data[offset] = shade; image.data[offset + 1] = shade + 8; image.data[offset + 2] = shade + 12;
+      image.data[offset + 3] = Math.round(alpha * 150);
     }
+    ctx.putImageData(image, 0, 0);
+    this.cloudTexture = new THREE.CanvasTexture(canvas);
+    this.cloudTexture.colorSpace = THREE.SRGBColorSpace;
+    this.cloudMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: this.cloudTexture }, uTime: { value: 0 }, uOpacity: { value: 0.34 },
+        uFogColor: { value: new THREE.Color(0x9bb6c1) }, uFogDensity: { value: this.settings.fogDensity },
+      },
+      vertexShader: `attribute float aScale; attribute float aAlpha; uniform float uTime;
+        varying float vAlpha; varying float vDepth;
+        void main(){ vec3 p=position; p.x+=sin(uTime*0.015+position.z*0.001)*28.0;
+          vec4 mv=modelViewMatrix*vec4(p,1.0); vDepth=-mv.z; vAlpha=aAlpha;
+          gl_PointSize=clamp(aScale*(260.0/max(1.0,-mv.z)),1.0,600.0); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `uniform sampler2D uMap; uniform float uOpacity; uniform vec3 uFogColor; uniform float uFogDensity;
+        varying float vAlpha; varying float vDepth;
+        void main(){ vec4 cloud=texture2D(uMap,gl_PointCoord); if(cloud.a<0.01) discard;
+          float fog=1.0-exp(-uFogDensity*uFogDensity*vDepth*vDepth);
+          vec3 color=mix(cloud.rgb,uFogColor,fog);
+          gl_FragColor=vec4(color,cloud.a*vAlpha*uOpacity*(1.0-fog*0.65)); }`,
+      transparent: true, depthWrite: false,
+    });
+    const positions = [], scales = [], alphas = [];
+    for (let i = 0; i < 64; i++) {
+      const cluster = Math.floor(i / 4), puff = i % 4;
+      const a = cluster * 2.39996, r = 2200 + (cluster % 5) * 1400;
+      const puffAngle = puff * 1.7 + cluster * 0.3;
+      const puffRadius = 120 + puff * 95;
+      positions.push(
+        Math.cos(a) * r + Math.cos(puffAngle) * puffRadius,
+        520 + (cluster % 6) * 155 + puff * 32,
+        Math.sin(a) * r + Math.sin(puffAngle) * puffRadius,
+      );
+      scales.push(280 + puff * 55 + (cluster % 3) * 35);
+      alphas.push(0.42 + puff * 0.10);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('aScale', new THREE.Float32BufferAttribute(scales, 1));
+    geometry.setAttribute('aAlpha', new THREE.Float32BufferAttribute(alphas, 1));
+    this.clouds = new THREE.Points(geometry, this.cloudMaterial);
+    this.clouds.frustumCulled = false;
+    this.clouds.renderOrder = 1;
+    this.cloudAnchor = '0,0';
     this.group.add(this.clouds);
   }
 
@@ -285,7 +376,7 @@ export class Environment {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setIndex(indices); geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, this.terrainMaterial);
+    const mesh = new THREE.Mesh(geo, this.activeTerrainMaterial);
     mesh.userData.resolution = n;
     mesh.receiveShadow = this.settings.shadows;
     mesh.frustumCulled = true;
@@ -295,6 +386,12 @@ export class Environment {
   update(center, settings = this.settings) {
     if (typeof settings === 'string') settings = getGraphicsSettings(settings);
     if (settings !== this.settings) this.setQuality(settings);
+    const cloudKey = `${Math.round(center.x / 6000)},${Math.round(center.z / 6000)}`;
+    if (cloudKey !== this.cloudAnchor && this.clouds) {
+      this.cloudAnchor = cloudKey;
+      const [anchorX, anchorZ] = cloudKey.split(',').map(Number);
+      this.clouds.position.set(anchorX * 6000, 0, anchorZ * 6000);
+    }
     this.vegetation?.update(center, this.settings);
     this.city?.update(center, this.settings);
     const cx = Math.floor(center.x / CHUNK_SIZE), cz = Math.floor(center.z / CHUNK_SIZE);
@@ -336,6 +433,13 @@ export class Environment {
   updateTime(time, cameraPosition) {
     this.waterMaterial.uniforms.uTime.value = time;
     this.waterMaterial.uniforms.uSun.value.copy(this.atmosphere.sunDirection);
+    if (this.cloudMaterial) {
+      this.cloudMaterial.uniforms.uTime.value = time;
+      if (this.scene.fog) {
+        this.cloudMaterial.uniforms.uFogColor.value.copy(this.scene.fog.color);
+        this.cloudMaterial.uniforms.uFogDensity.value = this.scene.fog.density;
+      }
+    }
     if (this.scene.fog) {
       this.waterMaterial.uniforms.uFogColor.value.copy(this.scene.fog.color);
       this.waterMaterial.uniforms.uFogDensity.value = this.scene.fog.density;
@@ -351,6 +455,12 @@ export class Environment {
       || this.settings.terrainSegments !== settings.terrainSegments;
     this.settings = settings;
     this.quality = settings.preset || 'high';
+    const terrainMaterial = settings.preset === 'low' ? this.lowTerrainMaterial : this.terrainMaterial;
+    if (this.activeTerrainMaterial !== terrainMaterial) {
+      this.activeTerrainMaterial = terrainMaterial;
+      if (this.horizon) this.horizon.material = terrainMaterial;
+      for (const chunk of this.chunks.values()) chunk.material = terrainMaterial;
+    }
     this.horizonKey = '';
     if (terrainChanged) {
       this.centerKey = '';
@@ -368,8 +478,11 @@ export class Environment {
       this.water.geometry = geo;
       this.waterSegments = settings.waterSegments;
     }
-    this.cloudSprites?.forEach((sprite, index) => { sprite.visible = index < settings.cloudCount; });
-    if (this.cloudMaterial) this.cloudMaterial.opacity = this.quality === 'low' ? 0.22 : 0.34;
+    if (this.clouds) {
+      this.clouds.visible = settings.cloudCount > 0;
+      this.clouds.geometry.setDrawRange(0, Math.min(64, settings.cloudCount));
+    }
+    if (this.cloudMaterial) this.cloudMaterial.uniforms.uOpacity.value = this.quality === 'low' ? 0.20 : 0.34;
     updateTerrainMaterial(this.terrainMaterial, settings);
     this.atmosphere?.setQuality(settings);
     this.vegetation?.setQuality(settings);
@@ -385,6 +498,7 @@ export class Environment {
     this.vegetation?.dispose();
     this.city?.dispose();
     this.atmosphere?.dispose();
+    this.cloudTexture?.dispose();
     for (const chunk of this.chunks.values()) chunk.geometry.dispose();
     this.chunks.clear();
     this.group.traverse((object) => {
@@ -394,6 +508,8 @@ export class Environment {
         materials.forEach((material) => { material.map?.dispose?.(); material.dispose?.(); });
       }
     });
+    this.lowTerrainMaterial?.dispose();
+    this.terrainMaterial?.dispose();
     this.scene.remove(this.group);
   }
 }

@@ -8,7 +8,6 @@ import { heightAt } from '../../../shared/terrain.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
-const RIGHT = new THREE.Vector3(1, 0, 0);
 
 export class Renderer {
   constructor(container, initialPreset = 'high', custom = {}) {
@@ -19,12 +18,12 @@ export class Renderer {
     this.scene.fog = new THREE.FogExp2(0x9bb6c1, this.settings.fogDensity);
     this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.35, 60000);
     this.camera.position.set(0, 1800, 2500);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false });
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.setPixelRatio(Math.min(2, this.settings.pixelRatio));
+    this.renderer.setPixelRatio(this._pixelRatioFor(this.settings));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.45;
+    this.renderer.toneMappingExposure = 0.62;
     this.renderer.shadowMap.enabled = this.settings.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -44,6 +43,10 @@ export class Renderer {
     this.sun.shadow.normalBias = 0.35;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
+    this.menuLight = new THREE.DirectionalLight(0xe2f0ff, 3.6);
+    this.menuLight.visible = false;
+    this.scene.add(this.menuLight);
+    this.scene.add(this.menuLight.target);
 
     this.environment = new Environment(this.scene, this.renderer);
     this.effects = new Effects(this.scene);
@@ -55,9 +58,48 @@ export class Renderer {
     this.hasCameraTarget = false;
     this.postFX = null;
     this.postFXFailed = false;
+    this._basePixelRatio = this.renderer.getPixelRatio();
+    this._adaptiveRatio = this._basePixelRatio;
+    this._frameTimeAverage = 16.67;
+    this._lastAdaptiveCheck = 0;
+    this._q = new THREE.Quaternion();
+    this._f = new THREE.Vector3();
+    this._u = new THREE.Vector3();
+    this._position = new THREE.Vector3();
+    this._desired = new THREE.Vector3();
+    this._lookTarget = new THREE.Vector3();
+    this._projectVector = new THREE.Vector3();
+    this._projectileVelocity = new THREE.Vector3();
+    this._syncPlayers = [];
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
     this.applySettings(this.settings);
+  }
+
+  _pixelRatioFor(settings) {
+    const requested = Math.min(2, Math.max(0.5, settings.pixelRatio));
+    // High tiers do not supersample a standard 1x display. Custom remains an
+    // explicit user-controlled render scale, including high-DPI displays.
+    if (settings.preset === 'custom') return requested;
+    const deviceRatio = window.devicePixelRatio || 1;
+    return Math.min(requested, Math.max(1, Math.min(deviceRatio, 1.5)));
+  }
+
+  _adaptRenderScale(dt) {
+    if (!['high', 'ultra'].includes(this.settings.preset) || !(dt > 0)) return;
+    this._frameTimeAverage += (Math.min(dt, 0.25) * 1000 - this._frameTimeAverage) * 0.045;
+    const now = performance.now();
+    if (now - this._lastAdaptiveCheck < 3000) return;
+    this._lastAdaptiveCheck = now;
+    const fps = 1000 / Math.max(1, this._frameTimeAverage);
+    let next = this._adaptiveRatio;
+    if (fps < 42 && next > 0.7) next = Math.max(0.7, next - 0.15);
+    else if (fps > 57 && next < this._basePixelRatio) next = Math.min(this._basePixelRatio, next + 0.1);
+    if (Math.abs(next - this._adaptiveRatio) > 0.001) {
+      this._adaptiveRatio = next;
+      this.renderer.setPixelRatio(next);
+      this.resize();
+    }
   }
 
   resize() {
@@ -94,8 +136,11 @@ export class Renderer {
   applySettings(settings) {
     this.settings = settings;
     this.quality = settings.preset;
-    const ratio = Math.min(2, Math.max(0.5, settings.pixelRatio));
-    this.renderer.setPixelRatio(ratio);
+    this._basePixelRatio = this._pixelRatioFor(settings);
+    this._adaptiveRatio = this._basePixelRatio;
+    this.renderer.setPixelRatio(this._adaptiveRatio);
+    this._frameTimeAverage = 16.67;
+    this._lastAdaptiveCheck = 0;
     this.renderer.shadowMap.enabled = settings.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.sun.castShadow = settings.shadows;
@@ -180,13 +225,13 @@ export class Renderer {
       item.target.set(p.p.x, p.p.y, p.p.z);
       if (item.mesh.position.lengthSq() === 0) item.mesh.position.copy(item.target);
       item.mesh.position.lerp(item.target, 0.48);
-      const v = new THREE.Vector3(p.v.x, p.v.y, p.v.z).normalize();
+      const v = this._projectileVelocity.set(p.v.x, p.v.y, p.v.z).normalize();
       item.mesh.quaternion.setFromUnitVectors(FORWARD, v);
     }
   }
 
   project(position) {
-    const v = new THREE.Vector3(position.x, position.y, position.z).project(this.camera);
+    const v = this._projectVector.set(position.x, position.y, position.z).project(this.camera);
     return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, visible: v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
   }
 
@@ -203,10 +248,16 @@ export class Renderer {
 
   renderFrame({ own, input, remoteStates = [], projectiles = [], dt = 0.016, time = 0 }) {
     if (!own) return;
+    this.camera.clearViewOffset();
+    this._adaptRenderScale(dt);
     if (this.showcase) this.showcase.group.visible = false;
+    this.menuLight.visible = false;
     this.ownId = own.id;
     this.environment.update(own.p, this.settings);
-    this.syncAircraft([...remoteStates.map((r) => ({ id: r.id, klass: r.klass })), { id: own.id, klass: own.klass }]);
+    this._syncPlayers.length = 0;
+    for (const remote of remoteStates) this._syncPlayers.push(remote);
+    this._syncPlayers.push(own);
+    this.syncAircraft(this._syncPlayers);
     const ownModel = this.models.get(own.id);
     if (ownModel) {
       ownModel.setState(own, input, dt);
@@ -222,15 +273,16 @@ export class Renderer {
     this._updateProjectiles(projectiles);
     this.effects.update(dt);
 
-    const q = new THREE.Quaternion(own.q.x, own.q.y, own.q.z, own.q.w);
-    const f = FORWARD.clone().applyQuaternion(q).normalize();
-    const u = UP.clone().applyQuaternion(q).normalize();
-    const r = RIGHT.clone().applyQuaternion(q).normalize();
+    const q = this._q.set(own.q.x, own.q.y, own.q.z, own.q.w);
+    const f = this._f.copy(FORWARD).applyQuaternion(q).normalize();
+    const u = this._u.copy(UP).applyQuaternion(q).normalize();
     const speed = Math.hypot(own.v.x, own.v.y, own.v.z);
-    const position = new THREE.Vector3(own.p.x, own.p.y, own.p.z);
+    const position = this._position.set(own.p.x, own.p.y, own.p.z);
+    const desired = this._desired;
+    const lookTarget = this._lookTarget;
     if (this.cameraMode === 'chase') {
-      const chaseDistance = 29 + Math.min(10, speed * 0.018);
-      const desired = position.clone().addScaledVector(f, -chaseDistance).addScaledVector(u, 7.5).addScaledVector(r, 1.5);
+      const chaseDistance = 26 + Math.min(4, speed * 0.006);
+      desired.copy(position).addScaledVector(f, -chaseDistance).addScaledVector(u, 6);
       desired.y = Math.max(desired.y, heightAt(desired.x, desired.z) + 4);
       if (!this.hasCameraTarget || this.camera.position.distanceToSquared(desired) > 10000) {
         this.camera.position.copy(desired);
@@ -238,13 +290,16 @@ export class Renderer {
       } else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 5.5));
       // Aim just ahead of the airframe, not far above it: the jet remains
       // readable near the center while the horizon stays visible above it.
-      this.camera.lookAt(position.clone().addScaledVector(f, 12));
-      this.camera.fov += ((58 + Math.min(14, speed / 45)) - this.camera.fov) * Math.min(1, dt * 3);
+      this.camera.lookAt(lookTarget.copy(position).addScaledVector(f, 6).addScaledVector(u, 1.2));
+      this.camera.fov += ((54 + Math.min(10, speed / 70)) - this.camera.fov) * Math.min(1, dt * 3);
     } else {
-      const desired = position.clone().addScaledVector(f, 2.7).addScaledVector(u, 1.35);
+      // Sit at the pilot's eye point, rather than immediately behind the
+      // canopy frame. The frame is a few metres ahead of this camera so the
+      // view remains open instead of filling the screen with black boxes.
+      desired.copy(position).addScaledVector(f, 0.35).addScaledVector(u, 1.15);
       if (!this.hasCameraTarget) { this.camera.position.copy(desired); this.hasCameraTarget = true; }
       else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 18));
-      this.camera.lookAt(position.clone().addScaledVector(f, 140).addScaledVector(u, 1.35));
+      this.camera.lookAt(lookTarget.copy(position).addScaledVector(f, 140).addScaledVector(u, 1.15));
       this.camera.fov += ((70 + Math.min(10, speed / 65)) - this.camera.fov) * Math.min(1, dt * 3);
     }
     // Small, state-driven vibration communicates load and stall without
@@ -299,10 +354,16 @@ export class Renderer {
     this.showcase.setState(showcaseState, { pitch: 0, roll: 0, yaw: 0 }, 0.016);
     this.showcase.setCameraMode('chase');
     const angle = time * 0.16;
-    this.camera.position.set(Math.sin(angle) * 42, 320, Math.cos(angle) * 42);
+    this.camera.position.set(Math.sin(angle) * 62, 286, Math.cos(angle) * 62);
+    const showcaseOffset = innerWidth > 900 ? innerWidth * 0.085 : innerWidth * 0.04;
+    this.camera.setViewOffset(innerWidth, innerHeight, -showcaseOffset, 0, innerWidth, innerHeight);
     this.camera.lookAt(0, 280, 0);
     this.camera.fov = 50;
     this.camera.updateProjectionMatrix();
+    this.menuLight.visible = true;
+    this.menuLight.position.copy(this.camera.position);
+    this.menuLight.target.position.set(0, 280, 0);
+    this.menuLight.target.updateMatrixWorld();
     this.sun.position.set(0, 280, 0).addScaledVector(this.environment.atmosphere.sunDirection, 5000);
     this.sun.target.position.set(0, 280, 0);
     this.sun.target.updateMatrixWorld();

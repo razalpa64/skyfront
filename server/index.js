@@ -32,6 +32,7 @@ const MIME = {
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
   '.wasm': 'application/wasm',
+  '.md': 'text/markdown; charset=utf-8',
   '.ico': 'image/x-icon',
 };
 

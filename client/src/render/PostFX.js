@@ -13,8 +13,8 @@ const CinematicShader = {
     uMotionBlur: { value: 0 },
     uGodRays: { value: 0 },
     uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
-    uVignette: { value: 0.32 },
-    uGrain: { value: 0.012 },
+    uVignette: { value: 0.14 },
+    uGrain: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: `
@@ -45,8 +45,8 @@ const CinematicShader = {
         vec2 radial = uv - 0.5;
         vec3 blurred = color;
         float weightSum = 1.0;
-        for (int i = 1; i <= 4; i++) {
-          float t = float(i) / 4.0;
+        for (int i = 1; i <= 3; i++) {
+          float t = float(i) / 3.0;
           float weight = 1.0 - t * 0.55;
           blurred += sampleColor(uv - radial * t * 0.018 * uMotionBlur) * weight;
           weightSum += weight;
@@ -57,23 +57,20 @@ const CinematicShader = {
         vec2 sunDelta = (uSunScreen - uv) / 10.0;
         vec2 rayUv = uv;
         float rays = 0.0;
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 6; i++) {
           rayUv += sunDelta;
           vec3 rayColor = sampleColor(clamp(rayUv, vec2(0.001), vec2(0.999)));
-          float brightness = max(dot(rayColor, vec3(0.2126, 0.7152, 0.0722)) - 1.8, 0.0);
-          rays += min(brightness, 2.0) * (1.0 - float(i) / 14.0);
+          float brightness = max(dot(rayColor, vec3(0.2126, 0.7152, 0.0722)) - 2.1, 0.0);
+          rays += min(brightness, 1.5) * (1.0 - float(i) / 10.0);
         }
-        color += vec3(1.0, 0.62, 0.28) * rays * uGodRays * 0.012;
+        color += vec3(1.0, 0.78, 0.48) * rays * uGodRays * 0.008;
       }
       float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-      color = mix(vec3(luma), color, 1.12);
-      color *= vec3(0.97, 1.015, 1.055);
+      color = mix(vec3(luma), color, 1.06);
       float speed = clamp(uSpeed / 650.0, 0.0, 1.0);
-      color *= mix(vec3(1.0), vec3(0.94, 0.99, 1.06), speed * 0.22);
-      float vignette = 1.0 - smoothstep(0.25, 0.82, length((uv - 0.5) * vec2(1.0, 0.86)));
+      color *= mix(vec3(1.0), vec3(0.985, 1.0, 1.018), speed * 0.12);
+      float vignette = 1.0 - smoothstep(0.30, 0.86, length((uv - 0.5) * vec2(1.0, 0.86)));
       color *= mix(1.0, vignette, uVignette);
-      float grain = fract(sin(dot(uv * uResolution + uTime, vec2(12.9898, 78.233))) * 43758.5453);
-      color += (grain - 0.5) * uGrain;
       gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
     }
   `,
