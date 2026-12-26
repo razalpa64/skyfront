@@ -26,7 +26,7 @@
 
 ## 4. Flight mechanics (spec §7)
 
-Fixed-timestep simulation. Pitch/roll/yaw, lift, drag, thrust, gravity, air density, angle of attack, stall, G-force feedback, energy management, afterburner, control-surface animation, gear, takeoff/landing, airbrakes, high-speed handling. Three assist levels: **Arcade / Assisted / Advanced**. Aircraft must not handle identically.
+Fixed-timestep simulation. Pitch/roll/yaw, lift, drag, thrust, gravity, air density, angle of attack, stall, G-force telemetry, energy management, afterburner, control-surface animation, airbrakes, and high-speed handling are implemented in the prototype. Gear, takeoff/landing, and full rigid-body handling are planned. Three assist levels: **Arcade / Assisted / Advanced**. Aircraft have distinct handling curves.
 
 ## 5. Combat system (spec §8)
 
@@ -48,7 +48,7 @@ Seamless-feeling world of streamed regions, each with a distinct identity:
 
 ## 8. Cinematic VFX priority (spec §9, §5)
 
-PBR materials, hydraulic-erosion terrain, water sim, emissive lighting, volumetric smoke, particles, wingtip vortices, volumetric light, motion blur, color grading, shock diamonds, Mach cone, quaternion rotation. All configurable & profiled.
+Current prototype: PBR procedural materials, deterministic terrain/simple water, emissive lighting, particles, wingtip vortices, optional color grading/grain/vignette/speed blur, shock diamonds, Mach cone, and quaternion rotation. Hydraulic erosion, advanced water, volumetric smoke/light, and finished cinematic effects are planned and must be profiled before claims.
 
 ## 9. Multiplayer & social (spec §10, §11)
 
@@ -64,6 +64,6 @@ Engine idle/accel/afterburner, wind, ambience, cockpit, radio, weapons, missile 
 
 ## 12. Honesty register (framework §19)
 
-- **Implemented in this prototype (Phase 1–4):** one detailed procedural fighter, smooth 3D flight, animated control surfaces, believable chase/cockpit camera, representative environment (terrain+canyon+water+airbase+sky+clouds), afterburner/shock-diamond/vortex VFX, synthesized engine audio, **2+ real networked players**, server-authoritative movement **and** combat, complete testable dogfight (guns, projectiles, damage, destruction, respawn).
-- **Planned, not yet built:** full open world streaming, all 12 modes, GLB aircraft integration, missile lock/countermeasures, squadrons/ranked/leaderboards, water sim fidelity, volumetric clouds, terrain erosion pipeline.
-- We do **not** claim the game is complete.
+- **Implemented in this prototype (Phase 1–4 + flight/graphics increment):** procedural fighter variants, deterministic 3D flight with assistance and telemetry, animated control surfaces, prototype chase/cockpit cameras, representative environment (terrain+canyon+simple water+airbase+sky+clouds), afterburner/shock-diamond/vortex VFX, synthesized engine audio, **2+ real networked players**, server-authoritative movement **and** combat, testable dogfight (guns, projectiles, damage, destruction, respawn), and Low/Medium/High/Ultra/Custom graphics with persistence and optional post-processing.
+- **Planned, not yet built:** full open world streaming, all 12 modes, GLB/Blender integration, missile lock/countermeasures, squadrons/ranked/leaderboards, advanced water fidelity, volumetric clouds/light, terrain erosion pipeline, persistent progression, monetization, and finished cinematic rendering.
+- We do **not** claim the game is complete, browser-validated, or monetization-ready.

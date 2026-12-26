@@ -3,34 +3,32 @@
 Chronological record of decisions and builds (framework §17 maintain).
 
 ## 2026-12-26 — Phase 1: Discovery & Research
-- Read attached `Universal_AI_Game_Development_Master_Prompt.pdf` (6 pages): framework "how". Read full SKYFRONT spec ("what").
-- Repo inspected: fresh branch `arena/cf398115-skyfront` (initial commit only).
-- **Deliverables produced (first task):**
-  - Engine comparison + justification → `docs/ENGINE_SELECTION.md` (Three.js + Node selected; browser constraint documented; WebRTC upgrade path defined).
-  - Game Design Document → `docs/GAME_DESIGN_DOCUMENT.md`.
-  - Game-mode design → `docs/GAME_MODE_DESIGN.md` (also prioritized in GDD §6 and ROADMAP).
-  - Architecture → `docs/ARCHITECTURE.md`.
-  - Multiplayer design → `docs/MULTIPLAYER_DESIGN.md`.
-  - Flight physics design → `docs/FLIGHT_PHYSICS_DESIGN.md`.
-  - World generation design → `docs/WORLD_GENERATION_DESIGN.md`.
-  - Asset register + shortlists + licensing → `docs/ASSET_REGISTER.md`, `docs/ASSET_SHORTLIST.md`, `docs/LICENSING_MATRIX.md`.
-  - Repository compatibility matrix → `docs/REPOSITORY_MATRIX.md`.
-  - Dependencies → `docs/DEPENDENCIES.md`.
-  - Performance budget + log → `docs/PERFORMANCE_BUDGET.md`, `docs/PERFORMANCE_LOG.md`.
-  - Testing + roadmap + prototype spec → `docs/TESTING.md`, `docs/ROADMAP.md`, `docs/PROTOTYPE_SPEC.md`.
-- Installed deps: `three`, `ws`. Verified `three.module.js` present.
+- Read the attached six-page `Universal_AI_Game_Development_Master_Prompt.pdf`: research first, select one primary engine, build incrementally, measure optimization, and keep completed/planned features distinct.
+- Inspected the initial repository and researched engine/repository candidates. Three.js + Node was selected for the browser prototype; no second complete engine was added.
+- Produced the engine, game design, architecture, multiplayer, flight, world, asset, licensing, dependency, performance, testing, and roadmap documents.
+- Researched Scramble, Voidfall, Dogfight, and MCP-for-Blender. Restricted/proprietary/non-commercial code and assets were not copied. Blender was not installed and no `.blend`, `.glb`, or `.gltf` source files were found.
+- Installed runtime dependencies `three` and `ws`.
 
 ## 2026-12-26 — Phase 3/4: Playable flight + authoritative dogfight prototype
-- Built `shared/` deterministic core: constants, protocol, mathx, terrain, flightmodel.
+- Built `shared/` deterministic core: constants, protocol, mathx, terrain, flight model.
 - Built `server/`: HTTP static + WebSocket game server on one port, 60 Hz simulation, validated intent, combat/cooldowns/damage/destruction/score/respawn, token reconnect, and latency injector.
 - Built `client/`: Three.js renderer, procedural aircraft with articulated surfaces and engine effects, chunked environment, particles, synthesized WebAudio, HUD, input, prediction/reconciliation, and remote interpolation.
-- Built `test/net_test.js`: real two-client WebSocket authority/reconnect test plus authoritative combat and impaired-link RTT measurement.
-- Fixed issues found by soak/review: horizontal spawn headings (including 180-degree quaternion case), terrain smoothing clamps, velocity-alignment grip, immutable snapshots, stale-input rejection, and idempotent join retries.
-- **Automated gate:** `npm test` passes. Latest impaired-link run measured 12 successful samples / 13 attempts, 66.9 ms average RTT (61.9–70.1 ms) with 30 ms one-way latency, 8 ms jitter, and 5% loss. These are measurements from this sandbox, not universal benchmarks.
-- **Manual gate:** Live Preview server is running on port 8080. Two-window WebGL/browser QA remains a manual checklist item; it is not claimed as completed by the headless test.
+- Built the initial real-client WebSocket acceptance suite. Automated tests passed; manual two-window WebGL/browser QA remained open.
+
+## 2026-12-26 — Flight handling + graphics lab increment
+- Expanded the shared flight model with smoothed control demands/angular rates, assistance modes, altitude-dependent thrust, stall/sideslip telemetry, and tuning for all three aircraft classes.
+- Added authoritative telemetry and assistance intent while preserving intent-only client authority.
+- Added Low/Medium/High/Ultra/Custom graphics presets, custom controls and persistence, shadow/terrain/cloud/water/particle controls, optional post-processing, and an FPS diagnostic.
+- Added procedural cockpit/chase presentation, a live menu showcase, instanced airbase details, nearest-first frame-budgeted terrain streaming, and corrected remote telemetry interpolation.
+- Fixed assist preservation in pending input replay, undefined interpolation variables, stale-socket reconnect races, failed-send replay accounting, and missing-asset HTML fallback behavior.
+- Added `test/flight_test.js`, `test/client_test.js`, and `test/net_channel_test.js`; retained and expanded `test/net_test.js`.
+- **Automated gate:** `npm test` passes. The last recorded impaired-link run measured 12 successful samples / 15 attempts, **66.5 ms average RTT** (60.5–74.3 ms) with 30 ms one-way latency, 8 ms jitter, and 5% loss. Fresh runs vary.
+- **Manual gate:** Live Preview is served on port 8080. Rendered two-window WebGL, graphics/audio behavior, and browser performance QA remain open; they are not claimed as completed.
 
 ## Next
 - Complete manual two-window browser QA and record actual browser FPS/draw-call/server-step measurements before optimization claims.
+- Evaluate licensed original Blender/GLB assets only when actual tooling and source files are available; do not claim Blender integration now.
 - Phase 5: weapons depth (missiles, lock, countermeasures, subsystem damage).
 - Phase 6: licensed GLB aircraft integration, landing/gear physics, and higher-fidelity environment assets.
 - Phase 7: six-region open-world streaming and world events.
+- Monetization, accounts, and persistent progression are not implemented.

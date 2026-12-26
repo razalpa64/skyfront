@@ -1,24 +1,25 @@
 # Repository Compatibility Matrix — SKYFRONT (spec §5, framework §2/§14)
 
-| Repository | Type | License | Engine compat | Value to us | Decision |
-|---|---|---|---|---|---|
-| ScrambleSim/Scramble | MP flight sim | AGPL code / CC BY-NC-SA assets | Godot | Architecture & MP patterns; **asset license NC = not for commercial** | Read-only reference |
-| nickyvanurk/voidfall | Browser MP dogfight | OSS | Three.js/browser | Proves browser MP networking approach | Read-only reference |
-| cfaigle/dogfight | Godot aircraft | OSS | Godot | Controls/weapons/AI/effects patterns | Read-only reference |
-| harfang3d/dogfight-sandbox-hg2 | Air-combat sim | OSS | Hg2/C++ | Air-to-air sim reference | Optional read |
-| ahujasid/mcp-for-blender | Blender automation | OSS | Blender | Asset crew tool | Asset-only (Phase 6) |
-| mrdoob/three.js | Engine | MIT | Browser | **Our client engine** | Required |
-| BabylonJS/Babylon.js | Engine | Apache-2.0 | Browser | Alt engine | Optional |
-| godotengine/godot | Engine | MIT | Native | Alt engine | Optional |
-| microsoft/TRELLIS.2 | 3D gen | Research | PyTorch | Concept/asset gen; **heavy GPU + weights** | Unnecessary now; approval needed |
-| TokisanGames/Terrain3D | Terrain | MIT | Godot | Terrain if Godot | Optional |
-| RodZill4/material-maker | Materials | GPL | Godot/standalone | PBR material authoring | Optional |
-| JannisX11/blockbench | Modeling | GPL | Standalone | Low-poly modeling | Optional |
-| Auburn/FastNoiseLite | Noise/erosion | MIT | Any | Terrain/erosion | Recommended (Phase 7) |
-| jrouwe/JoltPhysics | Physics | MIT | Any | Rigid-body physics | Unnecessary (custom flight) |
-| dimforge/rapier | Physics | MIT (dual) | Any/WASM | Physics | Unnecessary (custom flight) |
-| guillaumeblanc/ozz-animation | Animation | MIT | Any | Skeletal anim for GLB | Optional (Phase 6) |
-| zeux/meshoptimizer | Mesh opt | MIT | Any | LOD/compression | Recommended (Phase 7) |
-| turanszkij/WickedEngine | Engine | MIT | Native/DX12 | Render-tech reference | Optional |
+Research is read-only unless a dependency is explicitly listed as installed. No reference repository code or assets were copied into SKYFRONT.
 
-**Conclusion:** For the prototype we depend only on **three** (client) + **ws** (server). Reference repos inform design but are **not** installed or combined as engines (framework: do not combine complete engines).
+| Repository | Type | License / status | Engine compat | Value to us | Decision |
+|---|---|---|---|---|---|
+| ScrambleSim/Scramble | MP flight sim | AGPL-3.0 code / CC BY-NC-SA 2.0 assets | Godot | Flight-simulator research | Read-only; excluded from commercial asset reuse |
+| nickyvanurk/voidfall | Browser MP dogfight | Proprietary/reference-only README | Three.js/browser | Networking patterns only | Read-only; no code copied |
+| cfaigle/dogfight | Godot dogfight | No detected license | Godot | Controls/features reference | Read-only; no code/assets copied |
+| ahujasid/mcp-for-blender | Blender automation | GPL-3.0 | Blender | Asset-production research | Research only; not integrated |
+| mrdoob/three.js | Engine | MIT | Browser | Client renderer and math | **Required npm dependency** |
+| BabylonJS/Babylon.js | Engine | Apache-2.0 | Browser | Alternative engine | Not selected |
+| godotengine/godot | Engine | MIT | Native | Alternative engine | Not selected for browser prototype |
+| microsoft/TRELLIS.2 | 3D generation | Research; heavy weights/hardware | PyTorch | Future asset generation | Unnecessary now; approval required |
+| TokisanGames/Terrain3D | Terrain | MIT | Godot | Terrain if Godot | Not applicable to current engine |
+| RodZill4/material-maker | Materials | GPL | Godot/standalone | PBR authoring research | Optional future tool |
+| JannisX11/blockbench | Modeling | GPL | Standalone | Low-poly modeling | Optional future tool |
+| Auburn/FastNoiseLite | Noise/erosion | MIT | Any | Future terrain research | Not installed |
+| jrouwe/JoltPhysics | Physics | MIT | Native | Rigid-body physics | Unnecessary for custom flight prototype |
+| dimforge/rapier | Physics | MIT (dual) | Any/WASM | Rigid-body physics | Unnecessary for custom flight prototype |
+| guillaumeblanc/ozz-animation | Animation | MIT | Any | Future skeletal animation | Optional Phase 6 |
+| zeux/meshoptimizer | Mesh optimization | MIT | Any | Future LOD/compression | Recommended later; not installed |
+| turanszkij/WickedEngine | Engine | MIT | Native/DX12 | Render-tech research | Not selected |
+
+**Conclusion:** The prototype depends only on **three** (client) and **ws** (server). Reference repositories inform design but are not installed or combined as engines. The master prompt's Blender/MCP suggestions were evaluated, not blindly adopted; Blender tooling and source assets are unavailable in this environment.

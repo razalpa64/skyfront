@@ -2,7 +2,7 @@
 
 **Rule:** Build, run, test, fix, repeat. Distinguish completed vs planned. Never fake.
 
-## 1. Automated acceptance test — completed
+## 1. Automated acceptance tests — completed
 
 Run:
 
@@ -10,35 +10,43 @@ Run:
 npm test
 ```
 
-`test/net_test.js` is headless Node + real `ws` clients; it does not import WebGL or browser code. The current suite verifies:
+The suite is headless Node and does not require WebGL. It currently verifies:
 
+- **Flight model:** identical state/input produces identical dynamics; positive pitch pulls up; assistance changes handling; sustained pull produces stall feedback; neutral input recovers; airbrake increases drag; afterburner adds thrust; all aircraft classes remain finite and airborne in a hands-off soak.
+- **Graphics settings:** Low/Medium/High/Ultra/Custom values are normalized and bounded; custom preferences survive a storage round trip and malformed data falls back safely.
+- **Client state:** outgoing intent retains the selected assistance mode during replay; remote interpolation includes telemetry and cloned nested state without undefined-variable errors; cockpit/exterior visibility and destroyed-aircraft hiding are checked without a WebGL context.
+- **Transport:** assistance is serialized, failed sends do not enter the prediction queue, and stale socket close events cannot disconnect a replacement session.
 - **Authoritative combat simulation:** projectile hit, damage, destruction, explosion event, kill/death score, and respawn with class health restored.
 - **Two real players:** two WebSocket clients receive distinct IDs and validated aircraft classes.
-- **Server authority:** fabricated client position, health, and score fields are ignored; throttle is clamped; accepted flight intent changes the server-simulated attitude.
-- **Server cooldown:** a 12-message fire burst produces only the server-validated number of projectiles (observed 2 in the latest run).
+- **Server authority:** fabricated client position, health, and score fields are ignored; throttle is clamped; assistance intent reaches the server; accepted flight intent changes the server-simulated attitude.
+- **Server cooldown:** a 12-message fire burst produces only the server-validated number of projectiles.
 - **Disconnect recovery:** closing a client marks it disconnected; reconnecting with its token resumes the same player ID.
 - **Real-client network dogfight:** one WebSocket client sends fire intent; the server projectile destroys the other client, awards score, and processes a respawn request.
-- **Measured impaired-link RTT:** 30 ms one-way latency + 8 ms jitter + 5% loss; latest run: 12 successful samples / 13 attempts, **66.9 ms average**, **61.9–70.1 ms** range. Fresh numbers print on every run.
-- **Flight sanity:** shared flight-model determinism and a spawn soak are checked separately in the test setup; the spawn faces across the arena rather than into the ground.
+- **Measured impaired-link RTT:** 30 ms one-way latency + 8 ms jitter + 5% loss. The last recorded run was 12 successful samples / 15 attempts, **66.5 ms average**, **60.5–74.3 ms** range. Fresh numbers print on every run; see `PERFORMANCE_LOG.md`.
+
+Individual commands are available as `npm run test:flight`, `npm run test:client`, `npm run test:net-channel`, and `npm run test:net`.
 
 ## 2. Client smoke — manual Live Preview checklist
 
 - [ ] Load the preview and confirm WebGL renders without console errors.
-- [ ] Aircraft spawns at the airbase; HUD shows speed, altitude, heading, throttle, health, and target information.
+- [ ] Inspect the menu showcase and aircraft selection; enter the dogfight.
+- [ ] Aircraft spawns at the airbase; HUD shows speed, altitude, heading, throttle, health, G, AoA, Mach, and target information.
 - [ ] WASD/arrows fly; control surfaces animate; C switches chase/cockpit cameras.
 - [ ] F/Shift afterburner, shock diamonds, vortices, synthesized engine/wind, and gun audio respond to state.
+- [ ] Exercise Low/Medium/High/Ultra/Custom, custom sliders, and graphics persistence after reload.
+- [ ] Change Arcade/Assisted/Advanced in both menu and HUD and confirm handling/telemetry changes.
 - [ ] Open a **second browser window** → two real aircraft appear and move through server snapshots.
 - [ ] Fire with Space → server-created tracers; a hit produces damage feedback; destruction produces explosion, score, and respawn.
 - [ ] R requests respawn only while destroyed; disconnect/reconnect UI recovers with the session token.
-- [ ] Performance/quality selector changes rendering without breaking the simulation.
+- [ ] Record actual browser FPS, draw calls, console errors, and server step time for each quality tier.
 
-These browser items are **not marked complete** by the headless test.
+These browser items are **not marked complete** by the headless test. No rendered WebGL, two-window, audio, or browser-performance validation is claimed in this repository yet.
 
 ## 3. Physics sanity
 
 - `shared/flightmodel.js` is imported by both server simulation and client prediction; it contains no Three.js dependency.
-- Fixed dt is `1/60`; attitude uses quaternions.
-- Lift/drag/thrust/gravity, AoA stall falloff, G-force, and velocity-alignment grip are implemented.
+- Fixed dt is `1/60`; attitude uses quaternions and smoothed body rates.
+- Lift/drag/thrust/gravity, air density, AoA stall falloff, G-force, assistance, and velocity-alignment grip are implemented.
 - A longer rigid-body inertia/spin model remains deferred.
 
 ## 4. Performance checks
@@ -48,8 +56,10 @@ These browser items are **not marked complete** by the headless test.
 
 ## 5. Quality gate status
 
+- [x] Deterministic flight and handling regressions verified
+- [x] Client intent/interpolation and graphics preference tests verified
 - [x] Two real WebSocket clients verified
-- [x] Server-authoritative movement and cheat rejection verified
+- [x] Server-authoritative movement, assistance, and cheat rejection verified
 - [x] Server-authoritative combat/destruction/respawn verified
 - [x] Latency/jitter/loss harness produced real measured results
 - [x] Disconnect/token recovery verified

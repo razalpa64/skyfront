@@ -150,7 +150,7 @@ async function main() {
     const before = sim.players.get(a.welcome.id).state.q;
     a.client.send({
       type: 'input', seq: 1, pitch: 0.5, roll: -0.25, yaw: 0.1, throttle: 99,
-      afterburner: false, fire: false,
+      afterburner: false, fire: false, assist: 'advanced',
       p: { x: 999999, y: 999999, z: 999999 }, q: { x: 0, y: 0, z: 0, w: 1 },
       health: 0, kills: 999, deaths: 999,
     });
@@ -161,6 +161,7 @@ async function main() {
     assert.equal(authoritative.state.health, AIRCRAFT.FALCON.health, 'client health cheat must be rejected');
     assert.equal(authoritative.kills, 0, 'client score cheat must be rejected');
     assert.equal(authoritative.input.throttle, 1, 'throttle intent must be clamped server-side');
+    assert.equal(authoritative.input.assist, 'advanced', 'assistance intent must reach the authoritative simulation');
     assert(Math.abs(authoritative.state.q.x - before.x) + Math.abs(authoritative.state.q.w - before.w) > 0.0001, 'server must simulate accepted flight intent');
     console.log('✓ client position/health/score cheats rejected; flight intent remains server-simulated');
 

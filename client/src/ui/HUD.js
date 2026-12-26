@@ -50,13 +50,16 @@ export class HUD {
     $('health-value').textContent = `${Math.max(0, Math.round(own.health))}`;
     $('health-bar').style.width = `${Math.max(0, Math.min(100, own.health / (s.maxHealth || 100) * 100))}%`;
     $('g-value').textContent = `${(own.gForce || 1).toFixed(1)} G`;
-    $('aoa-value').textContent = `${(own.alpha * 180 / Math.PI).toFixed(1)}°`;
-    $('mach-value').textContent = (speed / 340.3).toFixed(2);
+    $('g-value').classList.toggle('warning', (own.gForce || 1) > 6);
+    $('aoa-value').textContent = `${((own.alpha || 0) * 180 / Math.PI).toFixed(1)}°`;
+    $('mach-value').textContent = (own.mach || speed / 340.3).toFixed(2);
     $('camera-value').textContent = s.cameraMode === 'cockpit' ? 'COCKPIT' : 'CHASE';
     $('pilot-count').textContent = String(s.players.length);
     $('ping-value').textContent = `${s.ping} ms`;
     $('afterburner-indicator').classList.toggle('active', !!own.afterburner);
     $('airbrake-indicator').classList.toggle('active', !!s.input.airbrake);
+    $('stall-indicator').classList.toggle('active', (own.stall || 0) > 0.2);
+    $('assist-indicator').textContent = String(own.assist || s.assist || 'assisted').toUpperCase();
 
     if (own.health < this.lastHealth) {
       $('damage-flash').classList.remove('flash');
@@ -75,7 +78,7 @@ export class HUD {
       $('target-info').classList.remove('hidden');
       $('target-name').textContent = s.target.name;
       $('target-distance').textContent = `${Math.round(s.target.distance)} m`;
-      $('target-health').textContent = `${Math.max(0, Math.round(s.target.health))}%`;
+      $('target-health').textContent = `${Math.max(0, Math.round(s.target.health))} HP`;
       if (s.targetScreen && s.targetScreen.visible) {
         this.targetBox.classList.remove('hidden');
         this.targetBox.style.left = `${s.targetScreen.x}px`;

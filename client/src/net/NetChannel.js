@@ -38,10 +38,12 @@ export class NetChannel {
       return;
     }
     this.socket = ws;
-    ws.addEventListener('open', () => this._opened());
-    ws.addEventListener('message', (event) => this._message(event.data));
-    ws.addEventListener('close', () => this._closed());
-    ws.addEventListener('error', () => this.onStatus('error'));
+    // A previous socket can close after a replacement has already connected.
+    // Such stale events must not tear down the new session.
+    ws.addEventListener('open', () => { if (this.socket === ws) this._opened(); });
+    ws.addEventListener('message', (event) => { if (this.socket === ws) this._message(event.data); });
+    ws.addEventListener('close', () => { if (this.socket === ws) this._closed(); });
+    ws.addEventListener('error', () => { if (this.socket === ws) this.onStatus('error'); });
   }
 
   _opened() {
@@ -94,6 +96,7 @@ export class NetChannel {
     this.joinTimer = null;
     this.inputTimer = null;
     this.pingTimer = null;
+    this.socket = null;
     this.id = null;
     if (this.manualClose) { this.onStatus('closed'); return; }
     this.onStatus('reconnecting');
@@ -112,18 +115,23 @@ export class NetChannel {
       pitch: i.pitch, roll: i.roll, yaw: i.yaw,
       throttle: i.throttle, afterburner: !!i.afterburner,
       airbrake: !!i.airbrake, fire: !!i.fire,
+      assist: i.assist || 'assisted',
     };
-    this.send(msg);
-    this.onInputSent(msg);
+    if (this.send(msg)) this.onInputSent(msg);
   }
 
   sendInput(input) { this.latestInput = input; }
-  requestRespawn() { this.send({ type: MSG.RESPAWN }); }
+  requestRespawn() { return this.send({ type: MSG.RESPAWN }); }
   send(obj) {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      try { this.socket.send(JSON.stringify(obj)); } catch { /* reconnect handles it */ }
+      try {
+        this.socket.send(JSON.stringify(obj));
+        return true;
+      } catch { return false; }
     }
+    return false;
   }
+
   disconnect() {
     this.manualClose = true;
     clearTimeout(this.reconnectTimer);
@@ -131,6 +139,14 @@ export class NetChannel {
     clearInterval(this.pingTimer);
     clearInterval(this.joinTimer);
     this.joinTimer = null;
-    if (this.socket) this.socket.close();
+    this.inputTimer = null;
+    this.pingTimer = null;
+    const socket = this.socket;
+    // Clear first so the close event is ignored as a stale socket event.
+    this.socket = null;
+    this.id = null;
+    if (socket) {
+      try { socket.close(); } catch { /* already closed */ }
+    }
   }
 }

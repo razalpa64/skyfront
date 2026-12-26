@@ -1,22 +1,29 @@
 # Asset Shortlist — SKYFRONT (spec §13)
 
-A *representative* set is selected first; bulk downloads avoided (framework §14). Full register in ASSET_REGISTER.md.
+A representative set should be selected first; bulk downloads are avoided (framework §14). **No external aircraft, environment, texture, HDRI, or audio assets have been downloaded or integrated in this prototype.**
 
-## Fighter aircraft (prototype → Phase 6)
-1. **Stealth Fighter** (tevy.dev) — CC0, GLB, 3 LOD, moving surfaces → Stealth class.
-2. **F-15 Eagle** (innerscene) — CC0/public domain, GLB → Heavy air-superiority.
-3. **F-16 Falcon** (cgtrader free) — Blender/GLTF/OBJ + PBR → Multirole (verify license).
-4. **F/A-18 Super Hornet** (motionmistry) — CC BY 4.0 (attribute!) → Carrier-based.
-5. **Fighter Jet Collection** (mint.gg) — CC0, 26 GLB+PBR → multiple classes.
+## Current procedural inventory (original code)
 
-## Environments
-- Poly Haven: models / textures / HDRIs (all CC0) — structures, splat maps, IBL.
-- ambientCG: PBR textures (CC0).
-- Kenney: asset kits (CC0 / some CC-BY) — airbase & city kits.
+- `client/src/aircraft/AircraftModel.js`: procedural fuselage, swept wings, stabilators, vertical fin, cockpit, articulated control surfaces, navigation lights, afterburner flames, shock diamonds, and vapor cone.
+- `shared/terrain.js` + `client/src/render/Environment.js`: deterministic heightfield, canyon, terrain chunks, sky, simple water, sprite clouds, and original airbase geometry.
+- `client/src/render/Effects.js` + `client/src/audio/AudioEngine.js`: procedural particles and synthesized WebAudio effects. No sampled sound assets are used.
 
-## Tools
-- Blender (GPL) — primary production. Original `.blend` preserved; optimized GLB exported.
-- mcp-for-blender — automation.
+These are prototype assets, not finished production models or a claim of Blender integration.
 
-## Prototype-built (no download)
-- Procedural jet (code), eroded heightfield (CPU erosion), sky dome, Gerstner water, airbase blocks.
+## Candidate sources for a later, separately approved asset phase
+
+The following are research candidates only. Each individual asset must be opened and its license, attribution, commercial-use, and redistribution terms verified before download or use:
+
+- Poly Haven models/textures/HDRIs.
+- ambientCG PBR textures.
+- Kenney asset kits (license varies by pack).
+- Original aircraft candidates from aircraft-model marketplaces or independently commissioned artists.
+
+Do not infer that a listing is CC0 or commercially reusable merely because it is free. Restricted, proprietary, non-commercial, or unclear-license repositories/assets are excluded from copying.
+
+## Tooling status
+
+- Blender is **not installed** in the current environment.
+- No `.blend`, `.glb`, or `.gltf` source files were found in the repository.
+- `ahujasid/mcp-for-blender` was researched as a GPL-3.0 community integration; it was **not installed, run, or integrated**.
+- Future pipeline: original `.blend` source, UVs, PBR materials, rigging/animation, collision/LOD exports, optimized GLB, and engine integration. Large model weights or generation workloads require explicit approval.

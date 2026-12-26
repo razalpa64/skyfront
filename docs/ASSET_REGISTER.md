@@ -1,47 +1,36 @@
 # Asset Register — SKYFRONT (spec §13)
 
-Tracks every asset we intend to use, its license, and integration status. **Free ≠ unrestricted — every license is checked.** Procedural geometry is used in the Phase 1–4 prototype; GLB aircraft integrate in Phase 6.
+Tracks asset inventory, license, and integration status. **Free ≠ unrestricted — every license is checked.** The current prototype uses original procedural code and no downloaded media assets.
 
-## Fighter aircraft (shortlist — spec §13)
+## Integrated prototype assets
 
-| Asset | Source | License | Format | Status | Use |
+| Asset | Source | License / provenance | Format | Status | Use |
 |---|---|---|---|---|---|
-| Stealth Fighter | tevy.dev/models/stealth-fighter | CC0 | GLB (3 LOD, moving surfaces) | Plan Phase 6 | Stealth class |
-| F-15 Eagle | innerscene.com (library) | CC0 / public domain | GLB | Plan Phase 6 | Heavy air-superiority |
-| F-16 Fighting Falcon | cgtrader.com (free listing) | Free, check license | Blender/GLTF/OBJ + PBR | Plan Phase 6 | Multirole |
-| F/A-18 Super Hornet | motionmistry.pk | CC BY 4.0 (**attribution required**) | GLB | Plan Phase 6 | Carrier-based |
-| Fighter Jet Collection (26) | mint.gg | CC0 | GLB + PBR | Plan Phase 6 | Multiple classes |
+| SF-16 Falcon / SF-15 Phantom / SF-X Wraith visual models | `client/src/aircraft/AircraftModel.js` | Original procedural code for this project | Runtime Three.js geometry/materials | Integrated prototype | Player and remote aircraft |
+| Terrain, canyon, airbase, sky, water, clouds | `shared/terrain.js`, `client/src/render/Environment.js` | Original procedural code | Runtime geometry/shaders/canvas texture | Integrated prototype | Representative arena |
+| Particles and synthesized audio | `client/src/render/Effects.js`, `client/src/audio/AudioEngine.js` | Original procedural code | Runtime effects/WebAudio | Integrated prototype | Feedback |
 
-## Environments
+No external GLB/GLTF/Blender files are registered as integrated assets. No Blender executable or source asset files were found in the workspace.
 
-| Asset | Source | License | Use |
+## Candidate asset register — not approved for use
+
+| Candidate source | Intended use | License status | Action |
 |---|---|---|---|
-| Models | polyhaven.com/models | CC0 | Structures, props |
-| Textures | polyhaven.com/textures | CC0 | Splat/terrain/PBR |
-| HDRIs | polyhaven.com/hdris | CC0 | IBL environment maps |
-| Textures | ambientcg.com | CC0 | PBR materials |
-| Kits | kenney.nl/assets | CC0 (some CC-BY) | Airbase/city kits |
+| Poly Haven models/textures/HDRIs | Future structures, PBR materials, IBL | Verify each asset and license before download | Candidate only |
+| ambientCG textures | Future PBR materials | Verify each asset and license before download | Candidate only |
+| Kenney kits | Future airbase/city props | Verify per-pack license and attribution | Candidate only |
+| Independent aircraft artists / marketplaces | Future GLB aircraft | Verify commercial, redistribution, attribution, and source-file terms | Candidate only |
 
-## Tools
+## Required attribution and source rules
 
-| Tool | Use | License |
-|---|---|---|
-| Blender | Primary 3D production | GPL (output usable) |
-| mcp-for-blender | Asset crew automation | Per repo |
-
-## Prototype assets (built now, no download)
-
-- **Aircraft:** procedural jet mesh generated in `client/src/aircraft/AircraftModel.js` (fuselage, swept wings, stabilators, animated control surfaces, afterburner nozzle). Intended use: prototype only; licensed GLB integration is planned for Phase 6. Source format: code. Exported: runtime geometry.
-- **Environment:** deterministic heightfield with a carved canyon, shader-animated water, sky dome, clouds, and simple airbase blocks. Source: code; no external assets downloaded.
-
-## Required attribution notes
-
-- F/A-18 (CC BY 4.0): must credit author + license in-game credits + ASSET_REGISTER entry.
-- Kenney: some packs CC-BY — verify per pack.
-- All "free" listings re-checked at integration time; do **not** assume commercial use.
+- Re-check every license at integration time; record author, source URL, license, modifications, and attribution location.
+- CC BY items require the specified credit; NC/ND or unclear/restricted items are excluded from a commercial build.
+- Preserve original `.blend`/source files where available and ship optimized exports separately.
+- Large model weights and expensive generation/training workloads require explicit user approval.
+- Do not copy code or assets from restricted, proprietary, or non-commercial repositories.
 
 ## Process rules (spec §13, framework §14)
 
-- Select a *representative* set first; do not bulk-download hundreds of models.
-- Preserve original `.blend`/source where available; ship optimized GLB.
-- Large model weights (e.g. TRELLIS.2) require explicit approval before download.
+- Select a representative set first; do not bulk-download hundreds of models.
+- Keep original assets separate from optimized exports.
+- Blender and MCP-for-Blender remain future tooling options, not completed integrations.

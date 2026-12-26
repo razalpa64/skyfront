@@ -1,10 +1,12 @@
 import { Renderer } from './render/Renderer.js';
 import { NetChannel } from './net/NetChannel.js';
+import { cloneState, inputFromMessage, interpolateState } from './net/ClientState.js';
 import { HUD } from './ui/HUD.js';
 import { AudioEngine } from './audio/AudioEngine.js';
+import { loadGraphicsPreference, saveGraphicsPreference, normalizeCustom } from './render/GraphicsSettings.js';
 import { AIRCRAFT, DT, INTERP_DELAY_MS } from '../../shared/constants.js';
 import { step } from '../../shared/flightmodel.js';
-import { qRotate, qSlerp, vdot, vlen, vnorm, vsub, clamp } from '../../shared/mathx.js';
+import { qRotate, vdot, vlen, vnorm, vsub, clamp } from '../../shared/mathx.js';
 
 const $ = (id) => document.getElementById(id);
 const nameInput = $('pilot-name');
@@ -12,10 +14,17 @@ const launchButton = $('launch-button');
 const hud = new HUD();
 const audio = new AudioEngine();
 const keys = new Set();
+function browserStorage(name) {
+  try { return window[name]; } catch { return null; }
+}
+const graphicsPreference = loadGraphicsPreference(browserStorage('localStorage'));
+let graphicsPreset = graphicsPreference.preset;
+let customGraphics = graphicsPreference.custom;
 
 let renderer = null;
 let net = null;
 let selectedClass = 'FALCON';
+let selectedAssist = 'assisted';
 let ownId = null;
 let ownKlass = selectedClass;
 let ownName = 'Pilot';
@@ -33,18 +42,12 @@ let lastShotSound = 0;
 let lastVortex = 0;
 let lastSmoke = 0;
 let lastFlyby = 0;
-let currentInput = { pitch: 0, roll: 0, yaw: 0, throttle: 0.7, afterburner: false, airbrake: false, fire: false };
+let fpsFrames = 0;
+let fpsWindowStart = performance.now();
+let currentInput = { pitch: 0, roll: 0, yaw: 0, throttle: 0.7, afterburner: false, airbrake: false, fire: false, assist: 'assisted' };
 
 function storageGet(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
 function storageSet(key, value) { try { sessionStorage.setItem(key, value); } catch { /* private mode */ } }
-
-function cloneState(s) {
-  return {
-    ...s,
-    p: { ...s.p }, v: { ...s.v }, q: { ...s.q },
-    ci: s.ci ? { ...s.ci } : undefined,
-  };
-}
 
 function localState(s) {
   const out = cloneState(s);
@@ -57,23 +60,79 @@ function localState(s) {
   return out;
 }
 
-function inputFromMessage(msg) {
-  return {
-    pitch: clamp(Number(msg.pitch) || 0, -1, 1),
-    roll: clamp(Number(msg.roll) || 0, -1, 1),
-    yaw: clamp(Number(msg.yaw) || 0, -1, 1),
-    throttle: clamp(Number(msg.throttle) || 0, 0, 1),
-    afterburner: !!msg.afterburner,
-    airbrake: !!msg.airbrake,
-    fire: !!msg.fire,
-  };
+function readCustomGraphics() {
+  return normalizeCustom({
+    pixelRatio: Number($('custom-render-scale').value),
+    shadows: $('custom-shadows').checked,
+    shadowMapSize: Number($('custom-shadow-size').value),
+    terrainRadius: Number($('custom-terrain-distance').value),
+    terrainSegments: Number($('custom-terrain-detail').value),
+    cloudCount: Number($('custom-clouds').value),
+    waterSegments: Number($('custom-water').value),
+    particleScale: Number($('custom-particles').value),
+    postProcessing: $('custom-post').checked,
+    bloom: $('custom-bloom').checked,
+    motionBlur: $('custom-motion-blur').checked,
+    fogDensity: customGraphics.fogDensity,
+  });
 }
+
+function updateCustomOutputs() {
+  $('custom-render-scale-value').textContent = Number($('custom-render-scale').value).toFixed(2);
+  $('custom-terrain-distance-value').textContent = $('custom-terrain-distance').value;
+  $('custom-terrain-detail-value').textContent = $('custom-terrain-detail').value;
+  $('custom-clouds-value').textContent = $('custom-clouds').value;
+  $('custom-water-value').textContent = $('custom-water').value;
+  $('custom-particles-value').textContent = Number($('custom-particles').value).toFixed(2);
+}
+
+function populateGraphicsControls() {
+  const c = customGraphics;
+  $('custom-render-scale').value = c.pixelRatio;
+  $('custom-shadows').checked = c.shadows;
+  $('custom-shadow-size').value = c.shadowMapSize;
+  $('custom-terrain-distance').value = c.terrainRadius;
+  $('custom-terrain-detail').value = c.terrainSegments;
+  $('custom-clouds').value = c.cloudCount;
+  $('custom-water').value = c.waterSegments;
+  $('custom-particles').value = c.particleScale;
+  $('custom-post').checked = c.postProcessing;
+  $('custom-bloom').checked = c.bloom;
+  $('custom-motion-blur').checked = c.motionBlur;
+  updateCustomOutputs();
+}
+
+function syncGraphicsSelects() {
+  $('menu-quality-select').value = graphicsPreset;
+  $('quality-select').value = graphicsPreset;
+}
+
+function saveAndApplyGraphics() {
+  saveGraphicsPreference(browserStorage('localStorage'), graphicsPreset, customGraphics);
+  syncGraphicsSelects();
+  if (renderer) renderer.setQuality(graphicsPreset, customGraphics);
+}
+
+function applyGraphicsPreset(preset) {
+  graphicsPreset = preset;
+  if (preset === 'custom') {
+    populateGraphicsControls();
+    customGraphics = readCustomGraphics();
+  }
+  saveAndApplyGraphics();
+}
+
+function openGraphicsPanel() {
+  populateGraphicsControls();
+  $('graphics-panel').classList.remove('hidden');
+}
+
+function closeGraphicsPanel() { $('graphics-panel').classList.add('hidden'); }
 
 function ensureRenderer() {
   if (renderer) return true;
   try {
-    renderer = new Renderer($('viewport'));
-    renderer.setQuality($('quality-select').value);
+    renderer = new Renderer($('viewport'), graphicsPreset, customGraphics);
     return true;
   } catch (err) {
     console.error(err);
@@ -89,6 +148,7 @@ function startGame() {
   ownName = name;
   ownToken = storageGet('skyfront.token');
   ownKlass = selectedClass;
+  currentInput.assist = selectedAssist;
   inGame = false; connected = false; predicted = null; pendingInputs = []; snapshots = []; lastSnapshot = null;
   launchButton.disabled = true;
   $('menu-message').textContent = 'Connecting to the authoritative arena…';
@@ -190,20 +250,6 @@ function handleEvents(events, players) {
   }
 }
 
-function interpolateState(a, b, t) {
-  if (!a) return cloneState(b);
-  if (!b) return cloneState(a);
-  const out = cloneState(b);
-  out.p = { x: a.p.x + (b.p.x - a.p.x) * t, y: a.p.y + (b.p.y - a.p.y) * t, z: a.p.z + (b.p.z - a.p.z) * t };
-  out.v = { x: a.v.x + (b.v.x - a.v.x) * t, y: a.v.y + (b.v.y - a.v.y) * t, z: a.v.z + (b.v.z - a.v.z) * t };
-  out.q = qSlerp(a.q, b.q, t);
-  out.throttle = a.throttle + (b.throttle - a.throttle) * t;
-  out.alpha = (a.alpha || 0) + ((b.alpha || 0) - (a.alpha || 0)) * t;
-  out.gForce = (a.gForce || 1) + ((b.gForce || 1) - (a.gForce || 1)) * t;
-  if (a.ci && b.ci) out.ci = { pitch: a.ci.pitch + (b.ci.pitch - a.ci.pitch) * t, roll: a.ci.roll + (b.ci.roll - a.ci.roll) * t, yaw: a.ci.yaw + (b.ci.yaw - a.ci.yaw) * t };
-  return out;
-}
-
 function playerInSnapshot(snapshot, id) { return snapshot?.data.players.find((p) => p.id === id); }
 
 function getRemoteStates() {
@@ -260,6 +306,7 @@ function updateInput(dt) {
   currentInput.afterburner = (down('KeyF', 'ShiftLeft', 'ShiftRight')) && currentInput.throttle > 0.9;
   currentInput.airbrake = down('KeyB');
   currentInput.fire = down('Space');
+  currentInput.assist = selectedAssist;
   if (net) net.sendInput(currentInput);
 }
 
@@ -285,6 +332,13 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
+  fpsFrames++;
+  if (now - fpsWindowStart >= 1000) {
+    const fps = Math.round(fpsFrames * 1000 / (now - fpsWindowStart));
+    $('fps-value').textContent = `${fps} FPS`;
+    fpsFrames = 0;
+    fpsWindowStart = now;
+  }
   if (!renderer) return;
   if (inGame && predicted) {
     if (connected) {
@@ -323,10 +377,7 @@ function frame(now) {
     }
     if (connected) emitLocalEffects(own, now);
   } else if (!inGame) {
-    // A quiet live backdrop while the server connection is being established.
-    renderer.environment.update({ x: 0, y: 0, z: 0 }, renderer.quality);
-    renderer.environment.updateTime(now / 1000, renderer.camera.position);
-    renderer.renderer.render(renderer.scene, renderer.camera);
+    renderer.renderMenu(now / 1000);
   }
 }
 
@@ -335,6 +386,7 @@ document.querySelectorAll('.aircraft-card').forEach((button) => {
   button.addEventListener('click', () => {
     selectedClass = button.dataset.class;
     document.querySelectorAll('.aircraft-card').forEach((b) => b.classList.toggle('selected', b === button));
+    if (!inGame) renderer?.setShowcaseAircraft(selectedClass);
   });
 });
 launchButton.addEventListener('click', startGame);
@@ -344,7 +396,34 @@ $('audio-button').addEventListener('click', async () => {
   const muted = audio.toggle();
   $('audio-button').textContent = muted ? 'AUDIO OFF' : 'AUDIO ON';
 });
-$('quality-select').addEventListener('change', (event) => { if (renderer) renderer.setQuality(event.target.value); });
+for (const id of ['menu-quality-select', 'quality-select']) {
+  $(id).addEventListener('change', (event) => applyGraphicsPreset(event.target.value));
+}
+for (const id of ['graphics-settings-button', 'graphics-button']) $(id).addEventListener('click', openGraphicsPanel);
+for (const id of ['graphics-close', 'graphics-done']) $(id).addEventListener('click', closeGraphicsPanel);
+const onCustomInput = () => {
+  customGraphics = readCustomGraphics();
+  graphicsPreset = 'custom';
+  updateCustomOutputs();
+  saveAndApplyGraphics();
+};
+for (const id of ['custom-render-scale', 'custom-terrain-distance', 'custom-terrain-detail', 'custom-clouds', 'custom-water', 'custom-particles']) {
+  $(id).addEventListener('input', onCustomInput);
+}
+for (const id of ['custom-shadows', 'custom-post', 'custom-bloom', 'custom-motion-blur', 'custom-shadow-size']) {
+  $(id).addEventListener('change', onCustomInput);
+}
+for (const id of ['assist-select', 'hud-assist-select']) {
+  $(id).addEventListener('change', (event) => {
+    selectedAssist = event.target.value;
+    currentInput.assist = selectedAssist;
+    $('assist-select').value = selectedAssist;
+    $('hud-assist-select').value = selectedAssist;
+    if (net) net.sendInput(currentInput);
+  });
+}
+syncGraphicsSelects();
+populateGraphicsControls();
 for (const id of ['respawn-button', 'dead-respawn-button']) $(id).addEventListener('click', () => net?.requestRespawn());
 $('reconnect-button').addEventListener('click', () => {
   if (net) { net.manualClose = false; net.connect(); }
@@ -365,4 +444,5 @@ window.addEventListener('blur', () => {
   currentInput.fire = false; currentInput.airbrake = false; currentInput.afterburner = false;
 });
 
+ensureRenderer();
 requestAnimationFrame(frame);
