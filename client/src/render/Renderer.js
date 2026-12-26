@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Environment } from './Environment.js';
 import { Effects } from './Effects.js';
+import { PostFX } from './PostFX.js';
+import { getGraphicsSettings } from './GraphicsSettings.js';
 import { AircraftModel } from '../aircraft/AircraftModel.js';
 import { heightAt } from '../../../shared/terrain.js';
 
@@ -9,23 +11,40 @@ const FORWARD = new THREE.Vector3(0, 0, 1);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 
 export class Renderer {
-  constructor(container) {
+  constructor(container, initialPreset = 'high', custom = {}) {
     this.container = container;
+    this.settings = getGraphicsSettings(initialPreset, custom);
+    this.quality = this.settings.preset;
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x9bb6c1, 0.000105);
-    this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 60000);
+    this.scene.fog = new THREE.FogExp2(0x9bb6c1, this.settings.fogDensity);
+    this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.35, 60000);
     this.camera.position.set(0, 1800, 2500);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+    this.renderer.setPixelRatio(Math.min(2, this.settings.pixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = this.settings.shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene.add(new THREE.HemisphereLight(0xc4e8ff, 0x34443a, 1.25));
-    const sun = new THREE.DirectionalLight(0xffe0b0, 2.1);
-    sun.position.set(-3000, 5000, -4000); this.scene.add(sun);
+    this.sun = new THREE.DirectionalLight(0xffe0b0, 2.1);
+    this.sun.position.set(-3000, 5000, -4000);
+    this.sun.castShadow = this.settings.shadows;
+    this.sun.shadow.mapSize.set(this.settings.shadowMapSize, this.settings.shadowMapSize);
+    this.sun.shadow.camera.left = -500;
+    this.sun.shadow.camera.right = 500;
+    this.sun.shadow.camera.top = 500;
+    this.sun.shadow.camera.bottom = -500;
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 6000;
+    this.sun.shadow.bias = -0.00035;
+    this.sun.shadow.normalBias = 0.35;
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+
     this.environment = new Environment(this.scene);
     this.effects = new Effects(this.scene);
     this.models = new Map();
@@ -33,28 +52,81 @@ export class Renderer {
     this.projectileGeometry = new THREE.SphereGeometry(0.42, 6, 4);
     this.projectileMaterial = new THREE.MeshBasicMaterial({ color: 0xffd27a });
     this.cameraMode = 'chase';
-    this.quality = 'high';
     this.hasCameraTarget = false;
+    this.postFX = null;
+    this.postFXFailed = false;
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
+    this.applySettings(this.settings);
   }
 
   resize() {
-    this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
-    this.renderer.setSize(innerWidth, innerHeight);
+    const width = innerWidth, height = innerHeight;
+    const ratio = this.renderer.getPixelRatio();
+    const sizeChanged = width !== this._width || height !== this._height;
+    const ratioChanged = ratio !== this._pixelRatio;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    if (sizeChanged || ratioChanged || this._width == null) this.renderer.setSize(width, height);
+    if (this.postFX && (sizeChanged || ratioChanged || this._width == null)) {
+      this.postFX.setPixelRatio(ratio);
+      this.postFX.setSize(width, height);
+    }
+    this._width = width;
+    this._height = height;
+    this._pixelRatio = ratio;
   }
 
-  setQuality(quality) {
-    this.quality = quality;
-    this.renderer.setPixelRatio(quality === 'low' ? 1 : Math.min(2, devicePixelRatio || 1));
-    this.environment.setQuality(quality);
-    this.environment.clouds.visible = quality === 'high';
+  _ensurePostFX() {
+    if (this.postFX || this.postFXFailed) return;
+    try {
+      this.postFX = new PostFX(this.renderer, this.scene, this.camera);
+      this.postFX.setPixelRatio(this.renderer.getPixelRatio());
+      this.postFX.setSize(innerWidth, innerHeight);
+    } catch (error) {
+      // A browser without float render targets still gets the direct renderer.
+      this.postFXFailed = true;
+      this.postFX = null;
+      console.warn('Cinematic post-processing unavailable; using direct rendering.', error);
+    }
+  }
+
+  applySettings(settings) {
+    this.settings = settings;
+    this.quality = settings.preset;
+    const ratio = Math.min(2, Math.max(0.5, settings.pixelRatio));
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.shadowMap.enabled = settings.shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sun.castShadow = settings.shadows;
+    if (this.sun.shadow.mapSize.x !== settings.shadowMapSize) {
+      this.sun.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.scene.fog.density = settings.fogDensity;
+    this.environment.setQuality(settings);
+    this.effects.setQuality?.(settings);
+    for (const model of this.models.values()) model.setShadows?.(settings.shadows);
+    this.showcase?.setShadows?.(settings.shadows);
+    if (settings.postProcessing) this._ensurePostFX();
+    if (this.postFX) this.postFX.setEnabled(settings.postProcessing, settings.bloom, settings.motionBlur);
     this.resize();
+  }
+
+  setQuality(preset = 'high', custom = {}) {
+    if (typeof preset === 'object') {
+      this.applySettings(preset);
+      return;
+    }
+    this.applySettings(getGraphicsSettings(preset, custom));
   }
 
   toggleCamera() {
     this.cameraMode = this.cameraMode === 'chase' ? 'cockpit' : 'chase';
     this.hasCameraTarget = false;
+    const ownModel = this.models.get(this.ownId);
+    ownModel?.setCameraMode?.(this.cameraMode);
     return this.cameraMode;
   }
 
@@ -68,14 +140,18 @@ export class Renderer {
         const old = this.models.get(p.id);
         if (old) { this.scene.remove(old.group); old.dispose(); }
         const model = new AircraftModel(p.klass);
-        this.models.set(p.id, model); this.scene.add(model.group);
+        model.setShadows(this.settings.shadows);
+        this.models.set(p.id, model);
+        this.scene.add(model.group);
       }
     }
   }
 
   addAircraft(id, klass) {
+    this.ownId = id;
     if (this.models.has(id)) return this.models.get(id);
     const model = new AircraftModel(klass);
+    model.setShadows(this.settings.shadows);
     this.models.set(id, model);
     this.scene.add(model.group);
     return model;
@@ -90,8 +166,10 @@ export class Renderer {
       let item = this.projectiles.get(p.id);
       if (!item) {
         const mesh = new THREE.Mesh(this.projectileGeometry, this.projectileMaterial);
-        mesh.scale.set(0.65, 0.65, 4.5); this.scene.add(mesh);
-        item = { mesh, target: new THREE.Vector3() }; this.projectiles.set(p.id, item);
+        mesh.scale.set(0.65, 0.65, 4.5);
+        this.scene.add(mesh);
+        item = { mesh, target: new THREE.Vector3() };
+        this.projectiles.set(p.id, item);
       }
       item.target.set(p.p.x, p.p.y, p.p.z);
       if (item.mesh.position.lengthSq() === 0) item.mesh.position.copy(item.target);
@@ -108,16 +186,21 @@ export class Renderer {
 
   renderFrame({ own, input, remoteStates = [], projectiles = [], dt = 0.016, time = 0 }) {
     if (!own) return;
-    this.environment.update(own.p, this.quality);
+    if (this.showcase) this.showcase.group.visible = false;
+    this.ownId = own.id;
+    this.environment.update(own.p, this.settings);
     this.syncAircraft([...remoteStates.map((r) => ({ id: r.id, klass: r.klass })), { id: own.id, klass: own.klass }]);
     const ownModel = this.models.get(own.id);
     if (ownModel) {
       ownModel.setState(own, input, dt);
-      ownModel.canopy.visible = this.cameraMode !== 'cockpit';
+      ownModel.setCameraMode(this.cameraMode);
     }
     for (const r of remoteStates) {
       const model = this.models.get(r.id);
-      if (model) model.setState(r.state, r.state.ci || {}, dt);
+      if (model) {
+        model.setCameraMode('chase');
+        model.setState(r.state, r.state.ci || {}, dt);
+      }
     }
     this._updateProjectiles(projectiles);
     this.effects.update(dt);
@@ -127,28 +210,92 @@ export class Renderer {
     const u = UP.clone().applyQuaternion(q).normalize();
     const r = RIGHT.clone().applyQuaternion(q).normalize();
     const speed = Math.hypot(own.v.x, own.v.y, own.v.z);
+    const position = new THREE.Vector3(own.p.x, own.p.y, own.p.z);
     if (this.cameraMode === 'chase') {
-      const desired = new THREE.Vector3(own.p.x, own.p.y, own.p.z).addScaledVector(f, -31).addScaledVector(u, 8).addScaledVector(r, 2);
+      const chaseDistance = 29 + Math.min(10, speed * 0.018);
+      const desired = position.clone().addScaledVector(f, -chaseDistance).addScaledVector(u, 7.5).addScaledVector(r, 1.5);
       desired.y = Math.max(desired.y, heightAt(desired.x, desired.z) + 4);
       if (!this.hasCameraTarget) { this.camera.position.copy(desired); this.hasCameraTarget = true; }
       else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 5.5));
-      this.camera.lookAt(new THREE.Vector3(own.p.x, own.p.y, own.p.z).addScaledVector(f, 32).addScaledVector(u, 2));
+      this.camera.lookAt(position.clone().addScaledVector(f, 34).addScaledVector(u, 1.5));
       this.camera.fov += ((58 + Math.min(14, speed / 45)) - this.camera.fov) * Math.min(1, dt * 3);
     } else {
-      const desired = new THREE.Vector3(own.p.x, own.p.y, own.p.z).addScaledVector(f, 3.8).addScaledVector(u, 2.5);
+      const desired = position.clone().addScaledVector(f, 2.7).addScaledVector(u, 1.35);
       if (!this.hasCameraTarget) { this.camera.position.copy(desired); this.hasCameraTarget = true; }
       else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 18));
-      this.camera.lookAt(new THREE.Vector3(own.p.x, own.p.y, own.p.z).addScaledVector(f, 120).addScaledVector(u, 2.5));
-      this.camera.fov += ((68 + Math.min(10, speed / 65)) - this.camera.fov) * Math.min(1, dt * 3);
+      this.camera.lookAt(position.clone().addScaledVector(f, 140).addScaledVector(u, 1.35));
+      this.camera.fov += ((70 + Math.min(10, speed / 65)) - this.camera.fov) * Math.min(1, dt * 3);
+    }
+    // Small, state-driven vibration communicates load and stall without
+    // changing the authoritative aircraft transform.
+    const shake = Math.max(0, (own.gForce || 1) - 4) * 0.012 + (own.stall || 0) * 0.035;
+    if (shake > 0.001) {
+      this.camera.position.x += Math.sin(time * 41) * shake;
+      this.camera.position.y += Math.cos(time * 37) * shake;
     }
     this.camera.updateProjectionMatrix();
+
+    this.sun.position.set(own.p.x - 1600, own.p.y + 2400, own.p.z - 1800);
+    this.sun.target.position.set(own.p.x, own.p.y, own.p.z);
+    this.sun.target.updateMatrixWorld();
     this.environment.updateTime(time, this.camera.position);
+    if (this.postFX && this.settings.postProcessing) {
+      try { this.postFX.render(dt || 0.016, time, speed); }
+      catch (error) {
+        console.warn('Post-processing failed; falling back to direct rendering.', error);
+        this.postFXFailed = true;
+        this.postFX?.dispose();
+        this.postFX = null;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else this.renderer.render(this.scene, this.camera);
+  }
+
+  setShowcaseAircraft(klass = 'FALCON') {
+    if (this.showcase?.klass === klass) return this.showcase;
+    if (this.showcase) {
+      this.scene.remove(this.showcase.group);
+      this.showcase.dispose();
+    }
+    this.showcase = new AircraftModel(klass);
+    this.showcase.setShadows(this.settings.shadows);
+    this.showcase.group.visible = true;
+    this.scene.add(this.showcase.group);
+    return this.showcase;
+  }
+
+  renderMenu(time) {
+    this.setShowcaseAircraft(this.showcase?.klass || 'FALCON');
+    this.showcase.group.visible = true;
+    this.environment.update({ x: 0, y: 0, z: 0 }, this.settings);
+    const showcaseState = {
+      p: { x: 0, y: 280, z: 0 },
+      q: { x: 0, y: 0, z: 0, w: 1 },
+      v: { x: 0, y: 0, z: 170 },
+      throttle: 0.85, afterburner: true, status: 'alive', mach: 0.5,
+    };
+    this.showcase.setState(showcaseState, { pitch: 0, roll: 0, yaw: 0 }, 0.016);
+    this.showcase.setCameraMode('chase');
+    const angle = time * 0.16;
+    this.camera.position.set(Math.sin(angle) * 42, 320, Math.cos(angle) * 42);
+    this.camera.lookAt(0, 280, 0);
+    this.camera.fov = 50;
+    this.camera.updateProjectionMatrix();
+    this.sun.position.set(-1600, 2600, -1800);
+    this.sun.target.position.set(0, 280, 0);
+    this.sun.target.updateMatrixWorld();
+    this.environment.updateTime(time, this.camera.position);
+    // Keep the menu backdrop on the direct path; cinematic passes are for flight.
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
     window.removeEventListener('resize', this._onResize);
     for (const model of this.models.values()) model.dispose();
+    this.showcase?.dispose();
+    this.postFX?.dispose();
+    this.effects.dispose?.();
+    this.environment.dispose?.();
     this.renderer.dispose();
   }
 }

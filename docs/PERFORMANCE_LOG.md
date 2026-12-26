@@ -6,13 +6,15 @@
 
 Command: `npm test` (`test/net_test.js`). The harness injects **30 ms one-way latency + 8 ms jitter + 5% packet loss** in both directions through `server/netsim.js` and measures actual WebSocket ping/pong round trips.
 
-- Successful samples: **12**
-- Attempts (including retries after loss): **13**
-- Average RTT: **66.9 ms**
-- Minimum RTT: **61.9 ms**
-- Maximum RTT: **70.1 ms**
+Last recorded run before the documentation update:
 
-These numbers describe this run only. They are not a guarantee for other networks or browsers. The test prints fresh measurements on every run.
+- Successful samples: **12**
+- Attempts (including retries after loss): **15**
+- Average RTT: **66.5 ms**
+- Minimum RTT: **60.5 ms**
+- Maximum RTT: **74.3 ms**
+
+These numbers describe that run only. They are not a guarantee for other networks or browsers. The test prints fresh measurements on every run; update this record after subsequent runs rather than treating one sample as a benchmark.
 
 ## Implemented fixed rates (configuration, not benchmark claims)
 
@@ -23,24 +25,31 @@ These numbers describe this run only. They are not a guarantee for other network
 
 ## Not yet measured — do not quote as results
 
-- Browser FPS, frame-time distribution, draw calls, GPU memory, and WebGL context performance.
+- Browser FPS, frame-time distribution, draw calls, GPU memory, JS heap, and WebGL context performance.
 - Server `step()` CPU time and snapshot payload bandwidth under load.
 - Multi-client performance beyond the two-client acceptance test.
 - WebRTC versus WebSocket transport comparison.
+- Rendered visual quality or audio quality in a real browser.
+
+The HUD includes an FPS counter as a diagnostic, but its presence is not a performance validation.
 
 ## Techniques implemented
 
 - Fixed-timestep simulation and clamped client accumulator.
 - Client prediction with server reconciliation and unacknowledged-input replay.
-- Delayed remote snapshot interpolation.
-- Deterministic terrain chunks streamed around the local aircraft; shared geometry/materials and capped particle count.
-- Quality tier reduces pixel ratio, terrain radius, and cloud rendering.
+- Delayed remote snapshot interpolation through pure, tested client-state helpers.
+- Deterministic terrain chunks streamed around the local aircraft with nearest-first, frame-budgeted generation.
+- Shared geometry/materials, instanced repeated airbase details, and capped particle count.
+- Low/Medium/High/Ultra/Custom render settings for render scale, shadows, terrain, clouds, water, particles, and optional post-processing.
+- Identity-checked socket events and send acknowledgement for safer reconnect/replay behavior.
+
+These are implementation techniques, not measured FPS improvements.
 
 ## Profiling method / next measurements
 
-- Network: actual RTT samples from `npm test` (completed).
+- Network: actual RTT samples from `npm test` (completed for the prototype harness).
 - Server: add `process.hrtime` around `step()` and record a measured sample before optimization.
-- Client: read `renderer.info` and frame times in the browser; no FPS counter is currently claimed.
+- Client: read `renderer.info`, frame times, and memory in a real browser; record the browser and hardware.
 - Network transport: compare WebRTC DataChannels behind `NetChannel` before replacing the prototype transport.
 
 ## Open optimizations (tracked, not completed)

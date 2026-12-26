@@ -15,23 +15,33 @@ export class Effects {
     this.texture = particleTexture();
     this.particles = [];
     this.lights = [];
+    this.particleScale = 1;
+    this.maxParticles = 240;
+    this.lightsEnabled = true;
+  }
+
+  setQuality(settings) {
+    this.particleScale = settings.particleScale;
+    this.maxParticles = Math.max(40, Math.round(240 * settings.particleScale));
+    this.lightsEnabled = settings.preset === 'ultra' || (settings.preset === 'custom' && settings.bloom);
   }
 
   _spawn(position, velocity, life, color, size, additive = true, gravity = 0) {
-    if (this.particles.length > 240) {
+    if (this.particles.length >= this.maxParticles) {
       const old = this.particles.shift();
       this.scene.remove(old.sprite); old.sprite.material.dispose();
     }
     const mat = new THREE.SpriteMaterial({ map: this.texture, color, transparent: true, opacity: 1, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
     const sprite = new THREE.Sprite(mat);
     sprite.position.set(position.x, position.y, position.z);
-    sprite.scale.set(size, size, 1);
+    const scaledSize = size * Math.max(0.65, this.particleScale);
+    sprite.scale.set(scaledSize, scaledSize, 1);
     this.scene.add(sprite);
-    this.particles.push({ sprite, velocity: { ...velocity }, life, maxLife: life, size, gravity, additive });
+    this.particles.push({ sprite, velocity: { ...velocity }, life, maxLife: life, size: scaledSize, gravity, additive });
   }
 
   explosion(position, big = false) {
-    const count = big ? 34 : 14;
+    const count = Math.max(4, Math.round((big ? 34 : 14) * this.particleScale));
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, b = Math.random() * Math.PI - Math.PI / 2;
       const speed = (big ? 18 : 9) + Math.random() * (big ? 42 : 22);
@@ -39,16 +49,20 @@ export class Effects {
       const color = i % 3 === 0 ? 0xffe2a0 : i % 3 === 1 ? 0xff7b32 : 0xff3b21;
       this._spawn(position, velocity, 0.45 + Math.random() * (big ? 1.1 : 0.5), color, (big ? 4 : 2) + Math.random() * 4, true, -9);
     }
-    for (let i = 0; i < (big ? 16 : 7); i++) {
+    const smokeCount = Math.max(2, Math.round((big ? 16 : 7) * this.particleScale));
+    for (let i = 0; i < smokeCount; i++) {
       this._spawn(position, { x: (Math.random() - 0.5) * 12, y: 4 + Math.random() * 10, z: (Math.random() - 0.5) * 12 }, 1.4 + Math.random() * 1.8, 0x53606a, 5 + Math.random() * 8, false, 1.5);
     }
-    const light = new THREE.PointLight(0xff8a3c, big ? 8 : 3, big ? 180 : 80, 2);
-    light.position.set(position.x, position.y, position.z); this.scene.add(light);
-    this.lights.push({ light, life: big ? 0.65 : 0.3, maxLife: big ? 0.65 : 0.3, intensity: big ? 8 : 3 });
+    if (this.lightsEnabled) {
+      const light = new THREE.PointLight(0xff8a3c, big ? 8 : 3, big ? 180 : 80, 2);
+      light.position.set(position.x, position.y, position.z); this.scene.add(light);
+      this.lights.push({ light, life: big ? 0.65 : 0.3, maxLife: big ? 0.65 : 0.3, intensity: big ? 8 : 3 });
+    }
   }
 
   hit(position) {
-    for (let i = 0; i < 7; i++) this._spawn(position, { x: (Math.random() - 0.5) * 25, y: (Math.random() - 0.5) * 25, z: (Math.random() - 0.5) * 25 }, 0.25 + Math.random() * 0.25, 0xffd27a, 1.2 + Math.random() * 2, true, -12);
+    const count = Math.max(2, Math.round(7 * this.particleScale));
+    for (let i = 0; i < count; i++) this._spawn(position, { x: (Math.random() - 0.5) * 25, y: (Math.random() - 0.5) * 25, z: (Math.random() - 0.5) * 25 }, 0.25 + Math.random() * 0.25, 0xffd27a, 1.2 + Math.random() * 2, true, -12);
   }
 
   vortex(position, side = 1) {
@@ -74,5 +88,12 @@ export class Effects {
       if (l.life <= 0) { this.scene.remove(l.light); this.lights.splice(i, 1); }
       else l.light.intensity = l.intensity * (l.life / l.maxLife);
     }
+  }
+
+  dispose() {
+    for (const p of this.particles) { this.scene.remove(p.sprite); p.sprite.material.dispose(); }
+    for (const l of this.lights) this.scene.remove(l.light);
+    this.particles.length = 0; this.lights.length = 0;
+    this.texture.dispose();
   }
 }

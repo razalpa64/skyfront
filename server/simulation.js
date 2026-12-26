@@ -8,6 +8,7 @@ import { heightAt } from '../shared/terrain.js';
 import { qFromAxisAngle, qNorm, qRotate, vnorm, vsub, vlen, vscale, vdot } from '../shared/mathx.js';
 
 const CLASS_KEYS = Object.keys(AIRCRAFT);
+const ASSISTS = new Set(['arcade', 'assisted', 'advanced']);
 
 function spawnPoints() {
   const A = WORLD.spawnAltitude;
@@ -33,8 +34,6 @@ function facingQuat(from, to) {
   const al = vlen(axis);
   const dot = Math.max(-1, Math.min(1, vdot(zAxis, f)));
   if (al < 1e-4) {
-    // Opposite vectors need a chosen 180-degree axis; cross product alone
-    // would otherwise leave the aircraft facing the wrong way.
     return dot < 0 ? qFromAxisAngle({ x: 0, y: 1, z: 0 }, Math.PI) : { x: 0, y: 0, z: 0, w: 1 };
   }
   axis = vscale(axis, 1 / al);
@@ -44,6 +43,7 @@ function facingQuat(from, to) {
 
 function copyVector(v) { return { x: v.x, y: v.y, z: v.z }; }
 function copyQuat(q) { return { x: q.x, y: q.y, z: q.z, w: q.w }; }
+function copyControl(c) { return { pitch: c?.pitch || 0, roll: c?.roll || 0, yaw: c?.yaw || 0 }; }
 
 export class Simulation {
   constructor() {
@@ -60,8 +60,6 @@ export class Simulation {
   _newPlayerState(spawn) {
     const st = makeState();
     st.p = { ...spawn.p };
-    // Face across the arena, not down at the airbase; the pilot must still
-    // manage energy and pull up rather than receiving an automatic dive.
     st.q = facingQuat(spawn.p, { x: spawn.to.x, y: spawn.p.y, z: spawn.to.z });
     const f = qRotate(st.q, { x: 0, y: 0, z: 1 });
     st.v = vscale(vnorm(f), WORLD.spawnSpeed);
@@ -83,7 +81,7 @@ export class Simulation {
       klass,
       stats,
       state,
-      input: { pitch: 0, roll: 0, yaw: 0, throttle: 0.7, afterburner: false, airbrake: false, fire: false },
+      input: { pitch: 0, roll: 0, yaw: 0, throttle: 0.7, afterburner: false, airbrake: false, fire: false, assist: 'assisted' },
       lastSeq: 0,
       appliedSeq: 0,
       fireCd: 0,
@@ -107,7 +105,6 @@ export class Simulation {
       if (p.token === token && !p.connected) {
         p.connected = true;
         p.disconnectedAt = 0;
-        // A new transport starts a new input sequence epoch.
         p.lastSeq = 0;
         p.appliedSeq = 0;
         if (name) p.name = String(name).slice(0, 16);
@@ -121,7 +118,6 @@ export class Simulation {
     const p = this.players.get(id);
     if (!p) return;
     const seq = Number.isFinite(msg.seq) ? Math.max(0, Math.floor(msg.seq)) : null;
-    // Delayed WebSocket messages must not overwrite newer pilot intent.
     if (seq != null && seq < p.lastSeq) return;
     // Only intent is accepted. Any client-authored p/q/v/health/score fields are ignored.
     p.input.pitch = clampNum(msg.pitch, -1, 1);
@@ -131,6 +127,7 @@ export class Simulation {
     p.input.afterburner = !!msg.afterburner;
     p.input.airbrake = !!msg.airbrake;
     p.input.fire = !!msg.fire;
+    p.input.assist = ASSISTS.has(msg.assist) ? msg.assist : 'assisted';
     if (seq != null) p.lastSeq = seq;
   }
 
@@ -144,7 +141,6 @@ export class Simulation {
       if (!p.connected) continue;
       const st = p.state;
       if (st.status === 'alive') {
-        // Acknowledge the intent actually used by this simulation tick.
         p.appliedSeq = p.lastSeq;
         step(st, p.input, dt, p.stats);
         p.fireCd -= dt;
@@ -242,9 +238,14 @@ export class Simulation {
         kills: p.kills, deaths: p.deaths,
         p: copyVector(p.state.p), q: copyQuat(p.state.q), v: copyVector(p.state.v),
         throttle: p.state.throttle, afterburner: p.state.afterburner,
-        alpha: p.state.alpha || 0, gForce: p.state.gForce || 1,
+        alpha: p.state.alpha || 0, sideslip: p.state.sideslip || 0,
+        mach: p.state.mach || 0, stall: p.state.stall || 0,
+        gForce: p.state.gForce || 1, controlAuthority: p.state.controlAuthority || 0,
+        assist: p.input.assist || 'assisted',
+        angularVelocity: copyVector(p.state.angularVelocity || { x: 0, y: 0, z: 0 }),
+        control: copyControl(p.state.control),
         respawnIn: Math.max(0, p.respawnAt - this.time),
-        ci: { pitch: p.input.pitch, roll: p.input.roll, yaw: p.input.yaw },
+        ci: { pitch: p.input.pitch, roll: p.input.roll, yaw: p.input.yaw, assist: p.input.assist },
       });
     }
     const projectiles = this.projectiles.map((pr) => ({ id: pr.id, p: copyVector(pr.p), v: copyVector(pr.v) }));

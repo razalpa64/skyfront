@@ -61,8 +61,9 @@ export function createServer(opts = {}) {
     if (!filePath) { res.writeHead(403); res.end('Forbidden'); return; }
     fs.readFile(filePath, (err, data) => {
       if (err) {
-        // SPA-ish fallback to index for unknown client routes.
-        if (urlPath.startsWith('/client/')) {
+        // SPA-style fallback only for extensionless client navigation. Asset
+        // requests must return 404 rather than HTML that looks like a module.
+        if (urlPath.startsWith('/client/') && !path.extname(urlPath)) {
           fs.readFile(path.join(ROOT, 'client/index.html'), (e2, d2) => {
             if (e2) { res.writeHead(404); res.end('Not found'); }
             else { res.writeHead(200, { 'Content-Type': MIME['.html'] }); res.end(d2); }

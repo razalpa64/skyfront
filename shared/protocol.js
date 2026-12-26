@@ -5,7 +5,7 @@
 export const MSG = {
   JOIN: 'join',         // C->S { type, name, token? }
   WELCOME: 'welcome',   // S->C { type, id, token, you, world }
-  INPUT: 'input',       // C->S { type, seq, pitch, roll, yaw, throttle, afterburner, airbrake, fire }
+  INPUT: 'input',       // C->S { type, seq, pitch, roll, yaw, throttle, afterburner, airbrake, fire, assist }
   SNAPSHOT: 'snapshot', // S->C { type, t, youSeq, players[], projectiles[], events[] }
   PING: 'ping',         // C->S { type, t }
   PONG: 'pong',         // S->C { type, t }
