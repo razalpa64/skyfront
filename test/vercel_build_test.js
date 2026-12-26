@@ -22,6 +22,7 @@ try {
     'shared/constants.js',
     'vendor/three/build/three.module.js',
     'vendor/three/examples/jsm/postprocessing/EffectComposer.js',
+    'vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
   ]) assert(existsSync(path.join(output, required)), `missing Vercel output: ${required}`);
   assert(readFileSync(path.join(output, 'index.html'), 'utf8').includes('/client/src/main.js'));
   assert(readFileSync(path.join(output, 'client/src/config.js'), 'utf8').includes(backend));

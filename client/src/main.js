@@ -39,6 +39,7 @@ let ping = 0;
 let accumulator = 0;
 let lastFrame = performance.now();
 let lastShotSound = 0;
+let wasSupersonic = false;
 let lastVortex = 0;
 let lastSmoke = 0;
 let lastFlyby = 0;
@@ -70,6 +71,10 @@ function readCustomGraphics() {
     cloudCount: Number($('custom-clouds').value),
     waterSegments: Number($('custom-water').value),
     particleScale: Number($('custom-particles').value),
+    vegetation: Number($('custom-vegetation').value),
+    city: $('custom-city').checked,
+    godRays: $('custom-god-rays').checked,
+    vortices: $('custom-vortices').checked,
     postProcessing: $('custom-post').checked,
     bloom: $('custom-bloom').checked,
     motionBlur: $('custom-motion-blur').checked,
@@ -84,6 +89,7 @@ function updateCustomOutputs() {
   $('custom-clouds-value').textContent = $('custom-clouds').value;
   $('custom-water-value').textContent = $('custom-water').value;
   $('custom-particles-value').textContent = Number($('custom-particles').value).toFixed(2);
+  $('custom-vegetation-value').textContent = Number($('custom-vegetation').value).toFixed(2);
 }
 
 function populateGraphicsControls() {
@@ -96,6 +102,10 @@ function populateGraphicsControls() {
   $('custom-clouds').value = c.cloudCount;
   $('custom-water').value = c.waterSegments;
   $('custom-particles').value = c.particleScale;
+  $('custom-vegetation').value = c.vegetation;
+  $('custom-city').checked = c.city;
+  $('custom-god-rays').checked = c.godRays;
+  $('custom-vortices').checked = c.vortices;
   $('custom-post').checked = c.postProcessing;
   $('custom-bloom').checked = c.bloom;
   $('custom-motion-blur').checked = c.motionBlur;
@@ -150,6 +160,7 @@ function startGame() {
   ownKlass = selectedClass;
   currentInput.assist = selectedAssist;
   inGame = false; connected = false; predicted = null; pendingInputs = []; snapshots = []; lastSnapshot = null;
+  wasSupersonic = false;
   launchButton.disabled = true;
   $('menu-message').textContent = 'Connecting to the authoritative arena…';
   hud.setStatus('CONNECTING');
@@ -312,12 +323,18 @@ function updateInput(dt) {
 
 function emitLocalEffects(own, now) {
   const speed = vlen(own.v);
-  if (own.status === 'alive' && own.gForce > 4 && speed > 120 && now - lastVortex > 90) {
+  if (own.status === 'alive' && renderer.settings.vortices !== false && renderer.settings.preset !== 'low'
+      && (own.gForce > 2.2 || Math.abs(own.alpha || 0) > 0.2) && speed > 120 && now - lastVortex > 70) {
     lastVortex = now;
     const right = qRotate(own.q, { x: 1, y: 0, z: 0 });
+    const up = qRotate(own.q, { x: 0, y: 1, z: 0 });
     const back = qRotate(own.q, { x: 0, y: 0, z: -1 });
     for (const side of [-1, 1]) {
-      const pos = { x: own.p.x + right.x * 7 * side + back.x * 2, y: own.p.y + right.y * 7 * side + back.y * 2, z: own.p.z + right.z * 7 * side + back.z * 2 };
+      const pos = {
+        x: own.p.x + right.x * 7.1 * side + back.x * 1.4 + up.x * 0.12,
+        y: own.p.y + right.y * 7.1 * side + back.y * 1.4 + up.y * 0.12,
+        z: own.p.z + right.z * 7.1 * side + back.z * 1.4 + up.z * 0.12,
+      };
       renderer.effects.vortex(pos, side);
     }
   }
@@ -330,7 +347,11 @@ function emitLocalEffects(own, now) {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+  // Keep simulation and presentation in real time on slow devices. The cap
+  // prevents a background tab from triggering a large catch-up spiral; the
+  // fixed physics step remains unchanged and deterministic.
+  const elapsed = Math.min(0.25, Math.max(0, (now - lastFrame) / 1000));
+  const dt = elapsed;
   lastFrame = now;
   fpsFrames++;
   if (now - fpsWindowStart >= 1000) {
@@ -345,11 +366,12 @@ function frame(now) {
       updateInput(dt);
       accumulator += dt;
       let count = 0;
-      while (accumulator >= DT && count < 8) {
+      const maxSteps = Math.ceil(0.25 / DT);
+      while (accumulator >= DT && count < maxSteps) {
         step(predicted, currentInput, DT, AIRCRAFT[ownKlass]);
         accumulator -= DT; count++;
       }
-      if (count === 8) accumulator = 0;
+      if (count === maxSteps) accumulator = 0;
     }
     const own = { ...predicted, id: ownId, klass: ownKlass, maxHealth: AIRCRAFT[ownKlass].health };
     const remotes = getRemoteStates();
@@ -371,7 +393,13 @@ function frame(now) {
       respawnIn: own.respawnIn || 0, maxHealth: AIRCRAFT[ownKlass].health,
     });
     const speed = vlen(own.v);
-    audio.update(speed, currentInput.throttle, own.afterburner, connected);
+    const mach = own.mach || speed / 340.3;
+    const supersonic = mach >= 1;
+    if (connected && supersonic && !wasSupersonic) audio.sonicBoom();
+    wasSupersonic = connected && supersonic;
+    audio.update(speed, currentInput.throttle, own.afterburner, connected, {
+      mach, stall: own.stall, gForce: own.gForce,
+    });
     if (connected && currentInput.fire && own.status === 'alive' && now - lastShotSound > 72) {
       lastShotSound = now; audio.shot();
     }
@@ -407,10 +435,10 @@ const onCustomInput = () => {
   updateCustomOutputs();
   saveAndApplyGraphics();
 };
-for (const id of ['custom-render-scale', 'custom-terrain-distance', 'custom-terrain-detail', 'custom-clouds', 'custom-water', 'custom-particles']) {
+for (const id of ['custom-render-scale', 'custom-terrain-distance', 'custom-terrain-detail', 'custom-clouds', 'custom-water', 'custom-particles', 'custom-vegetation']) {
   $(id).addEventListener('input', onCustomInput);
 }
-for (const id of ['custom-shadows', 'custom-post', 'custom-bloom', 'custom-motion-blur', 'custom-shadow-size']) {
+for (const id of ['custom-shadows', 'custom-post', 'custom-bloom', 'custom-motion-blur', 'custom-city', 'custom-god-rays', 'custom-vortices', 'custom-shadow-size']) {
   $(id).addEventListener('change', onCustomInput);
 }
 for (const id of ['assist-select', 'hud-assist-select']) {

@@ -4,25 +4,29 @@ export const GRAPHICS_PRESETS = {
     label: 'LOW', pixelRatio: 0.75, shadows: false, shadowMapSize: 512,
     terrainRadius: 1, terrainSegments: 8, cloudCount: 6, waterSegments: 12,
     particleScale: 0.35, postProcessing: false, bloom: false, motionBlur: false,
-    fogDensity: 0.00016,
+    vegetation: 0, city: false, godRays: false, vortices: false,
+    fogDensity: 0.00009,
   },
   medium: {
     label: 'MEDIUM', pixelRatio: 1, shadows: false, shadowMapSize: 512,
     terrainRadius: 2, terrainSegments: 12, cloudCount: 16, waterSegments: 20,
     particleScale: 0.65, postProcessing: false, bloom: false, motionBlur: false,
-    fogDensity: 0.00012,
+    vegetation: 0.35, city: true, godRays: false, vortices: true,
+    fogDensity: 0.00005,
   },
   high: {
     label: 'HIGH', pixelRatio: 1.25, shadows: true, shadowMapSize: 1024,
     terrainRadius: 2, terrainSegments: 16, cloudCount: 32, waterSegments: 32,
     particleScale: 1, postProcessing: true, bloom: false, motionBlur: false,
-    fogDensity: 0.0001,
+    vegetation: 1, city: true, godRays: true, vortices: true,
+    fogDensity: 0.00004,
   },
   ultra: {
     label: 'ULTRA', pixelRatio: 1.5, shadows: true, shadowMapSize: 2048,
-    terrainRadius: 3, terrainSegments: 22, cloudCount: 52, waterSegments: 48,
+    terrainRadius: 3, terrainSegments: 20, cloudCount: 52, waterSegments: 48,
     particleScale: 1.35, postProcessing: true, bloom: true, motionBlur: true,
-    fogDensity: 0.000085,
+    vegetation: 1.5, city: true, godRays: true, vortices: true,
+    fogDensity: 0.000032,
   },
 };
 
@@ -40,7 +44,11 @@ export const CUSTOM_DEFAULTS = {
   postProcessing: true,
   bloom: false,
   motionBlur: false,
-  fogDensity: 0.0001,
+  vegetation: 1,
+  city: true,
+  godRays: true,
+  vortices: true,
+  fogDensity: 0.00004,
 };
 
 function numberIn(value, fallback, min, max) {
@@ -65,6 +73,10 @@ export function normalizeCustom(input = {}) {
     postProcessing: bool(input.postProcessing, CUSTOM_DEFAULTS.postProcessing),
     bloom: bool(input.bloom, CUSTOM_DEFAULTS.bloom),
     motionBlur: bool(input.motionBlur, CUSTOM_DEFAULTS.motionBlur),
+    vegetation: numberIn(input.vegetation, CUSTOM_DEFAULTS.vegetation, 0, 2),
+    city: bool(input.city, CUSTOM_DEFAULTS.city),
+    godRays: bool(input.godRays, CUSTOM_DEFAULTS.godRays),
+    vortices: bool(input.vortices, CUSTOM_DEFAULTS.vortices),
     fogDensity: numberIn(input.fogDensity, CUSTOM_DEFAULTS.fogDensity, 0.00004, 0.0003),
   };
 }

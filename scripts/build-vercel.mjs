@@ -45,6 +45,7 @@ for (const required of [
   'shared/constants.js',
   'vendor/three/build/three.module.js',
   'vendor/three/examples/jsm/postprocessing/EffectComposer.js',
+  'vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
 ]) {
   if (!existsSync(path.join(output, required))) throw new Error(`Vercel build is missing ${required}`);
 }

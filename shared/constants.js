@@ -11,6 +11,7 @@ export const PHYS = {
   g: 9.81,
   rho0: 1.225,            // sea-level air density kg/m^3
   altitudeScale: 8500,    // density scale height
+  speedOfSound: 340.3,     // approximate sea-level speed of sound m/s
 };
 
 export const WORLD = {
@@ -36,6 +37,8 @@ export const AIRCRAFT = {
     alphaStall: 0.26,
     Cd0: 0.020,
     inducedK: 0.115,
+    waveDrag: 0.16,
+    maxG: 9,
     maxSpeed: 620,
     turnPitch: 1.15,
     turnRoll: 3.0,
@@ -57,6 +60,8 @@ export const AIRCRAFT = {
     alphaStall: 0.24,
     Cd0: 0.022,
     inducedK: 0.10,
+    waveDrag: 0.19,
+    maxG: 8,
     maxSpeed: 680,
     turnPitch: 0.95,
     turnRoll: 2.5,
@@ -78,6 +83,8 @@ export const AIRCRAFT = {
     alphaStall: 0.22,
     Cd0: 0.018,
     inducedK: 0.095,
+    waveDrag: 0.14,
+    maxG: 7.5,
     maxSpeed: 720,
     turnPitch: 1.05,
     turnRoll: 2.3,

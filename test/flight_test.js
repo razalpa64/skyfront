@@ -73,6 +73,25 @@ const normalSpeed = speedAfter({});
 assert(speedAfter({ airbrake: true }) < normalSpeed, 'airbrake must increase drag');
 assert(speedAfter({ throttle: 1, afterburner: true }) > normalSpeed, 'afterburner must add thrust');
 
+// Transonic wave drag is a real force, and ground effect changes low-level lift.
+function transonicSpeed(stats) {
+  const state = flyingState();
+  state.v = { x: 0, y: 0, z: 340 };
+  state.throttle = 0;
+  for (let i = 0; i < 120; i++) step(state, { ...baseInput, throttle: 0 }, DT, stats);
+  return Math.hypot(state.v.x, state.v.y, state.v.z);
+}
+assert(transonicSpeed(AIRCRAFT.FALCON) < transonicSpeed({ ...AIRCRAFT.FALCON, waveDrag: 0 }), 'transonic wave drag must bleed energy');
+function verticalSpeedAtHeight(y) {
+  const state = flyingState();
+  state.p = { x: 0, y, z: 0 };
+  state.v = { x: 0, y: 0, z: 170 };
+  state.throttle = 0;
+  step(state, { ...baseInput, throttle: 0 }, DT, AIRCRAFT.FALCON);
+  return state.v.y;
+}
+assert(verticalSpeedAtHeight(20) > verticalSpeedAtHeight(500), 'ground effect must increase low-altitude lift');
+
 // Every class remains finite and airborne during the same hands-off soak.
 for (const [name, stats] of Object.entries(AIRCRAFT)) {
   const state = flyingState();

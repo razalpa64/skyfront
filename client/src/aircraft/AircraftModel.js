@@ -55,6 +55,9 @@ export class AircraftModel {
     this.visualControl = { pitch: 0, roll: 0, yaw: 0 };
     this.effectTime = 0;
     this.cameraMode = 'chase';
+    this.vortices = true;
+    this.effectsEnabled = true;
+    this.vortexTrails = [];
 
     const body = material(bodyColors[klass] || bodyColors.FALCON, 0.78, 0.27, { side: THREE.DoubleSide });
     const dark = material(0x17252e, 0.7, 0.25);
@@ -120,6 +123,7 @@ export class AircraftModel {
 
     this.machCone = mesh(new THREE.ConeGeometry(2.4, 8, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xd5f5ff, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }), [0, 0, 1.5], this.exterior);
     this.machCone.rotation.x = -Math.PI / 2; this.machCone.visible = false;
+    for (const side of [-1, 1]) this.vortexTrails.push(this._createVortexTrail(side));
 
     // Cockpit geometry is separate so the exterior can be hidden in first person.
     const cockpitDark = material(0x101b22, 0.35, 0.5);
@@ -139,6 +143,35 @@ export class AircraftModel {
     this.group.traverse((object) => { if (object.isMesh) { object.castShadow = false; object.receiveShadow = false; } });
   }
 
+  _createVortexTrail(side) {
+    const segments = 10;
+    const positions = new Float32Array(segments * 2 * 3);
+    const indices = [];
+    for (let i = 0; i < segments - 1; i++) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xe8fbff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.userData.noShadow = true;
+    this.exterior.add(mesh);
+    return { mesh, positions, side, segments };
+  }
+
+  setQuality(settings) {
+    this.effectsEnabled = settings.preset !== 'low';
+    this.vortices = settings.vortices !== false;
+    if (!this.vortices) for (const trail of this.vortexTrails) trail.mesh.visible = false;
+  }
+
   setCameraMode(mode) {
     this.cameraMode = mode;
     this.exterior.visible = mode !== 'cockpit';
@@ -147,7 +180,7 @@ export class AircraftModel {
 
   setShadows(enabled) {
     this.exterior.traverse((object) => {
-      if (object.isMesh) { object.castShadow = enabled; object.receiveShadow = enabled; }
+      if (object.isMesh && !object.userData.noShadow) { object.castShadow = enabled; object.receiveShadow = enabled; }
     });
   }
 
@@ -181,9 +214,38 @@ export class AircraftModel {
         flame.scale.set(flicker, flicker, 0.9 + Math.sin(this.effectTime * 61) * 0.15);
       }
     }
-    for (const diamond of this.diamonds) diamond.visible = ab;
+    for (const diamond of this.diamonds) diamond.visible = ab && this.effectsEnabled;
     this.machCone.visible = mach > 0.78 && mach < 1.15 && state.status === 'alive';
-    if (this.machCone.visible) this.machCone.material.opacity = 0.07 + 0.08 * (1 - Math.abs(mach - 0.97) / 0.2);
+    if (this.machCone.visible) {
+      const transonic = Math.max(0, 1 - Math.abs(mach - 0.97) / 0.2);
+      this.machCone.material.opacity = 0.05 + 0.13 * transonic;
+      this.machCone.scale.set(1 + transonic * 0.18, 1 + transonic * 0.18, 1 + transonic * 0.3);
+    }
+    const load = Math.max(0, (state.gForce || 1) - 1.4);
+    const alphaLoad = Math.min(1, Math.max(0, (Math.abs(state.alpha || 0) - 0.12) / 0.3));
+    const vortexStrength = this.vortices && this.effectsEnabled && state.status === 'alive'
+      ? Math.min(1, load / 5 + alphaLoad * 0.45) * Math.min(1, speed / 180)
+      : 0;
+    for (const trail of this.vortexTrails) {
+      trail.mesh.visible = vortexStrength > 0.02;
+      trail.mesh.material.opacity = vortexStrength * 0.3;
+      if (!trail.mesh.visible) continue;
+      for (let i = 0; i < trail.segments; i++) {
+        const t = i / (trail.segments - 1);
+        const z = -1.4 - t * (7 + vortexStrength * 13);
+        const x = trail.side * (7.1 + Math.sin(this.effectTime * 9 + i * 0.7) * 0.12 * t);
+        const y = 0.12 + Math.sin(this.effectTime * 7 + i * 0.5) * 0.16 * t + t * 0.35;
+        const width = 0.06 + t * 0.28 * vortexStrength;
+        const offset = i * 6;
+        trail.positions[offset] = x - width;
+        trail.positions[offset + 1] = y;
+        trail.positions[offset + 2] = z;
+        trail.positions[offset + 3] = x + width;
+        trail.positions[offset + 4] = y + 0.03;
+        trail.positions[offset + 5] = z;
+      }
+      trail.mesh.geometry.attributes.position.needsUpdate = true;
+    }
     // The server explosion event replaces the destroyed airframe; do not leave
     // a frozen jet falling until respawn.
     this.group.visible = state.status !== 'dead' && state.status !== 'destroyed';
