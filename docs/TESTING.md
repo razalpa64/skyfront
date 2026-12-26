@@ -16,15 +16,16 @@ The suite is headless Node and does not require WebGL. It currently verifies:
 - **Graphics settings:** Low/Medium/High/Ultra/Custom values are normalized and bounded; custom preferences survive a storage round trip and malformed data falls back safely.
 - **Client state:** outgoing intent retains the selected assistance mode during replay; remote interpolation includes telemetry and cloned nested state without undefined-variable errors; cockpit/exterior visibility and destroyed-aircraft hiding are checked without a WebGL context.
 - **Transport:** assistance is serialized, failed sends do not enter the prediction queue, and stale socket close events cannot disconnect a replacement session.
+- **Vercel build:** the static root entrypoint, required vendor modules, and `SKYFRONT_WS_URL` backend injection are checked by `test/vercel_build_test.js`.
 - **Authoritative combat simulation:** projectile hit, damage, destruction, explosion event, kill/death score, and respawn with class health restored.
 - **Two real players:** two WebSocket clients receive distinct IDs and validated aircraft classes.
 - **Server authority:** fabricated client position, health, and score fields are ignored; throttle is clamped; assistance intent reaches the server; accepted flight intent changes the server-simulated attitude.
 - **Server cooldown:** a 12-message fire burst produces only the server-validated number of projectiles.
 - **Disconnect recovery:** closing a client marks it disconnected; reconnecting with its token resumes the same player ID.
 - **Real-client network dogfight:** one WebSocket client sends fire intent; the server projectile destroys the other client, awards score, and processes a respawn request.
-- **Measured impaired-link RTT:** 30 ms one-way latency + 8 ms jitter + 5% loss. The last recorded run was 12 successful samples / 15 attempts, **66.5 ms average**, **60.5–74.3 ms** range. Fresh numbers print on every run; see `PERFORMANCE_LOG.md`.
+- **Measured impaired-link RTT:** 30 ms one-way latency + 8 ms jitter + 5% loss. The last recorded run was 12 successful samples / 13 attempts, **67.3 ms average**, **64.1–73.1 ms** range. Fresh numbers print on every run; see `PERFORMANCE_LOG.md`.
 
-Individual commands are available as `npm run test:flight`, `npm run test:client`, `npm run test:net-channel`, and `npm run test:net`.
+Individual commands are available as `npm run test:flight`, `npm run test:client`, `npm run test:net-channel`, `npm run test:vercel`, and `npm run test:net`.
 
 ## 2. Client smoke — manual Live Preview checklist
 

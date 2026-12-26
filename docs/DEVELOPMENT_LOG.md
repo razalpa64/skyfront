@@ -22,7 +22,7 @@ Chronological record of decisions and builds (framework §17 maintain).
 - Added procedural cockpit/chase presentation, a live menu showcase, instanced airbase details, nearest-first frame-budgeted terrain streaming, and corrected remote telemetry interpolation.
 - Fixed assist preservation in pending input replay, undefined interpolation variables, stale-socket reconnect races, failed-send replay accounting, and missing-asset HTML fallback behavior.
 - Added `test/flight_test.js`, `test/client_test.js`, and `test/net_channel_test.js`; retained and expanded `test/net_test.js`.
-- **Automated gate:** `npm test` passes. The last recorded impaired-link run measured 12 successful samples / 15 attempts, **66.5 ms average RTT** (60.5–74.3 ms) with 30 ms one-way latency, 8 ms jitter, and 5% loss. Fresh runs vary.
+- **Automated gate:** `npm test` passes. The last recorded impaired-link run measured 12 successful samples / 13 attempts, **67.3 ms average RTT** (64.1–73.1 ms) with 30 ms one-way latency, 8 ms jitter, and 5% loss. Fresh runs vary.
 - **Manual gate:** Live Preview is served on port 8080. Rendered two-window WebGL, graphics/audio behavior, and browser performance QA remain open; they are not claimed as completed.
 
 ## Next

@@ -45,9 +45,15 @@ The menu and HUD expose **Arcade / Assisted / Advanced** flight assistance and *
 - Low/Medium/High/Ultra/Custom render presets, live custom controls, preference persistence, optional bloom/grading/grain/vignette/speed blur, and an FPS diagnostic display.
 - DOM flight HUD, target information, scoreboard, kill feed, damage feedback, and reconnect UI.
 
+## Vercel static frontend
+
+`vercel.json` configures `npm run build` with `dist/` as the output directory. The build generates a root game entrypoint and copies the required client, shared, and Three.js files. See `docs/DEPLOYMENT.md` for setup.
+
+Vercel static hosting does **not** run the persistent authoritative WebSocket server. For a deployed multiplayer game, host `server/index.js` on a WebSocket-capable Node provider and set the Vercel build variable `SKYFRONT_WS_URL` to its `wss://` URL before redeploying. Without a backend URL, the client uses the same-origin fallback and multiplayer will not work on static Vercel hosting alone.
+
 ## Verification boundary
 
-`npm test` currently covers deterministic flight and handling regressions, client intent/interpolation helpers, transport stale-socket handling, graphics preference round trips, two real WebSocket clients, anti-cheat rejection, server cooldowns, an end-to-end real-client dogfight with score/respawn, disconnect recovery, and measured RTT under injected latency/jitter/loss. See `docs/TESTING.md` and `docs/PERFORMANCE_LOG.md` for the latest recorded results and the manual browser checklist.
+`npm test` currently covers deterministic flight and handling regressions, client intent/interpolation helpers, transport stale-socket handling, graphics preference round trips, Vercel static-build output/backend configuration, two real WebSocket clients, anti-cheat rejection, server cooldowns, an end-to-end real-client dogfight with score/respawn, disconnect recovery, and measured RTT under injected latency/jitter/loss. See `docs/TESTING.md` and `docs/PERFORMANCE_LOG.md` for the latest recorded results and the manual browser checklist.
 
 **Rendered WebGL, two-window visual behavior, audio, and browser performance remain manual QA items.** The headless tests do not claim browser validation. No Blender source files or Blender integration are present, and no monetization system is implemented.
 

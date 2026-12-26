@@ -40,6 +40,7 @@ skyfront/
     src/
       main.js          # game orchestration, prediction, interpolation, input
       net/NetChannel.js# WebSocket transport, reconnect, ping, input sender
+      config.js        # local/runtime WebSocket backend configuration
       net/ClientState.js# pure intent normalization and snapshot interpolation
       render/Renderer.js# scene, cameras, aircraft/projectile synchronization
       render/GraphicsSettings.js# presets, custom normalization, preferences
@@ -53,6 +54,7 @@ skyfront/
     flight_test.js     # deterministic handling and graphics tests
     client_test.js     # pure client-state and preference tests
     net_channel_test.js# transport behavior with a controlled socket
+    vercel_build_test.js# static deployment entrypoint and backend configuration
     net_test.js        # headless real-client acceptance + measured RTT
   docs/                # design, asset, test, and performance records
 ```
@@ -95,6 +97,7 @@ This is not a claim of full Rayleigh scattering, physical Gerstner ocean simulat
 - The browser uses an ES-module import map mapping `three` → `/vendor/three/build/three.module.js` and `three/addons/` → `/vendor/three/examples/jsm/`, served from `node_modules`.
 - Missing asset requests return 404; extensionless client navigation may use the HTML fallback.
 - `npm start` runs the preview server. `npm test` runs the headless acceptance suite.
+- `npm run build` creates the static Vercel frontend in `dist/`; see `DEPLOYMENT.md`. Vercel hosting requires a separate WebSocket-capable backend for multiplayer.
 
 ## 8. System boundaries
 
