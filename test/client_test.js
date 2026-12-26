@@ -79,4 +79,17 @@ model.setState({ ...visualState, status: 'dead' }, {}, DT);
 assert.equal(model.group.visible, false);
 model.dispose();
 
+// Shared constants must also evaluate in a browser, where Node's process
+// global is absent. Use a separate module instance to exercise that path.
+const nodeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
+Object.defineProperty(globalThis, 'process', { value: undefined, configurable: true, writable: true });
+try {
+  const browserConstants = await import('../shared/constants.js?browser-test');
+  assert.equal(browserConstants.NET.latencyMs, 0);
+  assert.equal(browserConstants.NET.jitterMs, 0);
+  assert.equal(browserConstants.NET.lossPct, 0);
+} finally {
+  Object.defineProperty(globalThis, 'process', nodeProcess);
+}
+
 console.log('✓ client intent replay, telemetry interpolation, graphics preferences, and model state');

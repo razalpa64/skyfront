@@ -97,10 +97,14 @@ export const BULLET = {
   armTime: 0.06,      // s before it can hit its owner
 };
 
+// This module is shared by Node and browser clients. Node's process global is
+// not present in browsers, so keep the server-only overrides optional there.
+const serverEnv = globalThis.process?.env || {};
+
 export const NET = {
   defaultPort: 8080,
   // overrides via env: SKY_LATENCY_MS, SKY_JITTER_MS, SKY_LOSS_PCT
-  latencyMs: Number(process.env.SKY_LATENCY_MS || 0),
-  jitterMs: Number(process.env.SKY_JITTER_MS || 0),
-  lossPct: Number(process.env.SKY_LOSS_PCT || 0),
+  latencyMs: Number(serverEnv.SKY_LATENCY_MS || 0),
+  jitterMs: Number(serverEnv.SKY_JITTER_MS || 0),
+  lossPct: Number(serverEnv.SKY_LOSS_PCT || 0),
 };
